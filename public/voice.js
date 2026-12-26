@@ -1,12 +1,13 @@
 // Reads text aloud with a voice installed on this computer.
 const synth = window.speechSynthesis;
-const FAVORITES = ['Ava', 'Zoe', 'Evan', 'Samantha', 'Allison', 'Daniel', 'Karen', 'Moira', 'Rishi', 'Microsoft Aria', 'Microsoft Jenny'];
+// Most natural first. Downloaded Premium and Enhanced voices beat all of these.
+const FAVORITES = ['Ava', 'Zoe', 'Allison', 'Evan', 'Nicky', 'Aaron', 'Martha', 'Arthur', 'Catherine', 'Gordon', 'Samantha', 'Daniel', 'Tessa', 'Karen', 'Moira', 'Rishi', 'Microsoft Aria', 'Microsoft Jenny'];
 
 /** English voices that run on the device, best first. Online voices would send text to a server. */
 export function voices() {
   const rank = (v) => {
     const i = FAVORITES.findIndex((n) => v.name.startsWith(n));
-    return (i < 0 ? 50 : i) - (/premium/i.test(v.name) ? 40 : /enhanced/i.test(v.name) ? 20 : 0);
+    return (i < 0 ? 50 : i) - (/premium/i.test(v.name + v.voiceURI) ? 60 : /enhanced/i.test(v.name + v.voiceURI) ? 30 : 0);
   };
   const local = (synth?.getVoices() || []).filter((v) => v.lang.startsWith('en') && v.localService);
   const known = local.filter((v) => rank(v) < 50); // skips the Mac's novelty voices
@@ -38,7 +39,7 @@ export function say(text, { voice, muted }, onDone) {
     current++;
     onDone();
   };
-  const readingTime = 1200 + text.length * 55;
+  const readingTime = 1200 + text.length * 60;
   if (muted || !synth || !voice) {
     pending = setTimeout(finish, readingTime);
     return;
@@ -46,7 +47,7 @@ export function say(text, { voice, muted }, onDone) {
   utterance = new SpeechSynthesisUtterance(text);
   utterance.voice = voice;
   utterance.lang = voice.lang;
-  utterance.rate = 0.98;
+  utterance.rate = 0.9; // unhurried, so it sounds calmer
   let started = false;
   const begun = performance.now();
   utterance.onstart = () => { started = true; silent = false; };

@@ -219,7 +219,7 @@ export class Board {
     return el;
   }
 
-  /** @param {{from, to, cls, glyph, arrows: [{from, to, color}], marks: [square]}} d */
+  /** @param {{from, to, cls, glyph, arrows: [{from, to, color, width, opacity}], marks: [square]}} d */
   decorate(d = {}) {
     this.decoration = d;
     this.marks.replaceChildren();
@@ -250,15 +250,16 @@ export class Board {
     (d.arrows || []).forEach((a) => this.drawArrow(a));
   }
 
-  drawArrow({ from, to, color }) {
+  drawArrow({ from, to, color, width = 1, opacity = 0.85 }) {
     const [x1, y1] = this.xy(from).map((v) => v + 0.5);
     const [x2, y2] = this.xy(to).map((v) => v + 0.5);
     const length = Math.hypot(x2 - x1, y2 - y1);
+    const w = 0.1 * width;
     const el = document.createElementNS(SVG, 'path');
-    el.setAttribute('d', `M.3 -.1H${length - 0.38}V-.26L${length} 0L${length - 0.38} .26V.1H.3z`);
+    el.setAttribute('d', `M.3 ${-w}H${length - 0.38 * width}V${-2.6 * w}L${length} 0L${length - 0.38 * width} ${2.6 * w}V${w}H.3z`);
     el.setAttribute('transform', `translate(${x1} ${y1}) rotate(${Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI})`);
     el.setAttribute('fill', color);
-    el.setAttribute('opacity', '.85');
+    el.setAttribute('opacity', opacity);
     this.arrows.append(el);
   }
 }

@@ -408,6 +408,17 @@ function explainError(ctx) {
   return { why: [...why, cost, change].filter(Boolean), reasons: why, cost, change, instead };
 }
 
+/** The engine's candidate moves, best first: [{ move, score, why }]. Clearly worse ones are left out. */
+export function rankMoves(fen, lines = [], prev) {
+  const turn = fen.split(' ')[1];
+  const top = lines[0] && winChance(toWhite(lines[0], turn), turn);
+  return lines.map((l) => ({ line: l, score: toWhite(l, turn) }))
+    .filter(({ score }) => top - winChance(score, turn) < 10)
+    .map(({ line, score }) => ({
+      move: shapeMove(readLine(fen, line.pv.slice(0, 1)).moves[0]), score, why: describeBest(fen, line.pv, score, prev),
+    }));
+}
+
 /** One sentence on why the engine's first choice in a position is good. */
 export function describeBest(fen, ucis, score, prev) {
   const { san } = readLine(fen, ucis);

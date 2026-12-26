@@ -30,7 +30,7 @@ class Engine {
     });
     this.failed.catch(() => {});
     this.ready = this.exchange(['uci'], 'uciok')
-      .then(() => this.exchange(['setoption name Hash value 32', 'setoption name MultiPV value 2', 'isready'], 'readyok'));
+      .then(() => this.exchange(['setoption name Hash value 32', 'setoption name MultiPV value 3', 'isready'], 'readyok'));
   }
 
   exchange(commands, until, onLine) {

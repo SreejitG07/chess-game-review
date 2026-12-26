@@ -3,11 +3,12 @@ import { capturedPieces, h, notation } from './ui.js';
 import { EnginePool } from './engine.js';
 import { buildLesson, buildMistake, speakable } from './coach.js';
 import * as voice from './voice.js';
+import { fetchRatings, timeClass } from './ratings.js';
 import { Explorer } from './explore.js';
 import * as openingGuide from './guide.js';
 import { Chess } from './vendor/chess.js';
 import {
-  CLASSES, bookKey, buildJobs, formatScore, isError, openingName, parseGame, reviewGame, splitGames, terminalScore, winChance,
+  CLASSES, bookKey, buildJobs, formatScore, isError, openingName, parseGame, rankMoves, reviewGame, splitGames, terminalScore, winChance,
 } from './review.js';
 
 const $ = (id) => document.getElementById(id);
@@ -77,6 +78,35 @@ function show(view) {
   $('new-game').textContent = study ? 'Review a game' : 'New game';
 }
 
+/** Fills in current Chess.com ratings while the review runs. The review never waits for them. */
+async function loadRatings(target) {
+  const ratings = await fetchRatings(target.headers);
+  if (!ratings || game !== target) return;
+  target.ratings = ratings;
+  render();
+}
+
+const RATING_KINDS = { rapid: 'Rapid', blitz: 'Blitz', bullet: 'Bullet', daily: 'Daily' };
+
+function ratingRows() {
+  const { ratings } = game;
+  if (!ratings) return [];
+  const kind = timeClass(game.headers.TimeControl);
+  const row = (label, cell, cls = '') => h('tr', { class: cls }, h('th', {}, label), cell('White'), h('th', {}), cell('Black'));
+  const note = (r) => (!r ? 'No account' : r.error === 'missing' ? 'Not found' : r.error ? 'Unavailable' : 'Unrated');
+  const rows = Object.entries(RATING_KINDS)
+    .filter(([k]) => ratings.White?.ratings?.[k] || ratings.Black?.ratings?.[k])
+    .map(([k, label]) => row(label, (side) => {
+      const r = ratings[side]?.ratings?.[k];
+      return h('td', { class: r ? '' : 'zero', title: r?.best ? `Best ever: ${r.best}` : '' }, r ? String(r.now) : '-');
+    }, k === kind ? 'this-kind' : ''));
+  const gap = ['White', 'Black'].some((s) => !Object.keys(ratings[s]?.ratings || {}).length);
+  return [
+    h('tr', { class: 'section' }, h('th', { colSpan: 4 }, 'Chess.com ratings now')), ...rows,
+    ...(gap ? [row('', (side) => h('td', { class: 'zero' }, Object.keys(ratings[side]?.ratings || {}).length ? '' : note(ratings[side])))] : []),
+  ];
+}
+
 async function start(event) {
   event.preventDefault();
   // The browser can refill the box without an input event, so read it again here.
@@ -94,6 +124,7 @@ async function start(event) {
   review = null;
   ply = 0;
   preview = null;
+  loadRatings(game);
   show('progress');
   render();
 
@@ -146,7 +177,7 @@ function reset() {
 // ---------- Openings ----------
 
 // The starting position never changes, so its engine lines are stored rather than worked out.
-const FIRST_LINES = [{ cp: 30, pv: ['e2e4', 'e7e5', 'g1f3', 'b8c6'] }, { cp: 28, pv: ['d2d4', 'd7d5', 'c2c4', 'e7e6'] }];
+const FIRST_LINES = [{ cp: 30, pv: ['e2e4', 'e7e5', 'g1f3', 'b8c6'] }, { cp: 28, pv: ['d2d4', 'd7d5', 'c2c4', 'e7e6'] }, { cp: 25, pv: ['g1f3', 'd7d5', 'd2d4', 'g8f6'] }];
 
 /** Opens the openings screen: free play from the start with the guide on. */
 async function studyOpenings() {
@@ -239,12 +270,12 @@ function render() {
     const best = explorer.showBest && explorer.best();
     // The best move is shown on the position it would be played from.
     board.setPosition(currentFen());
-    if (best) board.decorate({ arrows: [{ from: best.from, to: best.to, color: '#baff00' }] });
+    if (best) board.decorate({ arrows: suggestionArrows() });
     else {
       board.decorate(node ? {
         from: node.move.from, to: node.move.to, cls: done?.cls, glyph: done && CLASSES[done.cls].glyph,
-        arrows: refutation(done),
-      } : {});
+        arrows: isError(done?.cls) ? refutation(done) : suggesting ? suggestionArrows() : [],
+      } : { arrows: suggesting ? suggestionArrows() : [] });
     }
     score = best ? best.score : explorer.score || lastScore;
   } else if (preview) {
@@ -253,11 +284,15 @@ function render() {
     board.decorate({ from: m.from, to: m.to });
     score = preview.score;
   } else {
-    board.setPosition(move ? move.after : game?.startFen || START);
-    board.decorate(move ? {
+    board.setPosition(currentFen());
+    // The better moves are shown on the position they would be played from.
+    if (showBest) {
+      board.decorate({ arrows: suggestionArrows() });
+      score = review.scores[ply - 1];
+    } else board.decorate(move ? {
       from: move.from, to: move.to, cls: reviewed?.cls, glyph: reviewed && CLASSES[reviewed.cls].glyph,
-      arrows: showBest && reviewed ? [{ ...reviewed.best.moves[0], color: '#baff00' }] : refutation(reviewed),
-    } : {});
+      arrows: isError(reviewed?.cls) ? refutation(reviewed) : suggesting ? suggestionArrows() : [],
+    } : { arrows: suggesting ? suggestionArrows() : [] });
   }
   lastScore = score;
   renderEval(score);
@@ -265,6 +300,7 @@ function render() {
   $('first').disabled = $('prev').disabled = !lesson && !exploring && !preview && ply === 0;
   $('next').disabled = lesson ? lesson.index === lesson.steps.length - 1 : exploring ? explorer.index === explorer.nodes.length : preview ? preview.index === preview.moves.length - 1 : !game || ply === game.moves.length;
   if (study && !lesson && !explorer.index) $('first').disabled = $('prev').disabled = true;
+  $('suggest').disabled = !review || Boolean(lesson);
   $('play').disabled = Boolean(lesson) || ($('next').disabled && !timer);
   $('last').disabled = !game || (study && $('next').disabled) || (!exploring && !preview && ply === game.moves.length);
   if (!review) return;
@@ -287,6 +323,38 @@ function render() {
   if (!ply) $('moves').scrollTop = 0;
   $('next-error').textContent = ply ? 'Next mistake' : 'Go to first mistake';
   $('next-error').disabled = !review.moves.some((m, i) => i >= ply && isError(m.cls));
+}
+
+// Best move first: dark and bold, then lighter and thinner.
+const RANKS = [
+  { color: '#1d1470', width: 1.15, opacity: 0.94 },
+  { color: '#7c3aed', width: 0.8, opacity: 0.8 },
+  { color: '#7c3aed', width: 0.6, opacity: 0.5 },
+];
+
+/** The engine's candidate moves for the position on the board. */
+function suggestions() {
+  if (!review || lesson || preview) return [];
+  const back = explorer.active ? explorer.showBest && explorer.index : showBest;
+  const lines = explorer.active ? explorer.linesAt(explorer.index - (back ? 1 : 0)) : review.results[ply - (back ? 1 : 0)];
+  return lines ? rankMoves(currentFen(), lines, playedMoves().at(-1)) : [];
+}
+
+// Drawn weakest first, so the best arrow ends up on top.
+const suggestionArrows = () => suggestions()
+  .map(({ move }, i) => ({ from: move.from, to: move.to, ...RANKS[i] })).reverse();
+
+/** The same moves as buttons that play them on the board. */
+function suggestionRow(label) {
+  const moves = suggestions();
+  if (!moves.length) return null;
+  return h('div', { class: 'suggested' }, h('small', {}, label), ...moves.map(({ move, score, why }, i) => {
+    const dot = h('i');
+    dot.style.background = RANKS[i].color;
+    dot.style.opacity = i === 2 ? 0.6 : 1;
+    return h('button', { title: why, onclick: () => playMove(move.from, move.to, move.promotion) },
+      dot, move.san, h('em', {}, formatScore(score)));
+  }));
 }
 
 /** The reply that punishes a bad move, as an arrow. */
@@ -314,11 +382,14 @@ function renderPlayers() {
   for (const [id, color] of [['player-top', board.flipped ? 'w' : 'b'], ['player-bottom', board.flipped ? 'b' : 'w']]) {
     const side = color === 'w' ? 'White' : 'Black';
     const known = (v) => v && v !== '?' && v;
+    const kind = timeClass(headers.TimeControl);
+    const now = game?.ratings?.[side]?.ratings?.[kind]?.now;
     const clock = game?.moves.slice(0, ply).findLast((m) => m.color === color)?.clock;
     $(id).replaceChildren(
       h('span', { class: `swatch ${color}` }),
       h('span', { class: 'name' }, known(headers[side]) || side),
-      ...(known(headers[`${side}Elo`]) ? [h('span', { class: 'rating' }, `(${headers[`${side}Elo`]})`)] : []),
+      ...(known(headers[`${side}Elo`]) ? [h('span', { class: 'rating', title: 'Rating in this game' }, `(${headers[`${side}Elo`]})`)] : []),
+      ...(now ? [h('span', { class: 'rating-now', title: `Current Chess.com ${kind} rating` }, `${now} ${kind} now`)] : []),
       capturedPieces(color, playedMoves(), currentFen()),
       ...(clock ? [h('span', { class: 'clock' }, clock.replace(/^0:/, ''))] : []),
     );
@@ -335,7 +406,7 @@ function playedMoves() {
     return [...game.moves.slice(0, explorer.base), ...explorer.nodes.slice(0, explorer.index - (explorer.showBest && explorer.index ? 1 : 0)).map((n) => n.move)];
   }
   if (preview) return [...game.moves.slice(0, previewBase()), ...preview.moves.slice(0, preview.index + 1)];
-  return game.moves.slice(0, ply);
+  return game.moves.slice(0, showBest ? ply - 1 : ply);
 }
 
 const currentFen = () => playedMoves().at(-1)?.after || game?.startFen || START;
@@ -363,9 +434,10 @@ function renderFeedback(m) {
     if (showBest) parts.push(
       h('h3', {}, `What to play instead: ${m.best.san[0]}`), h('p', {}, m.instead),
       engineLine('best', m.best.moves, review.scores[ply - 1]),
+      suggestionRow('Best move first, then other good choices:'),
     );
   } else {
-    parts.push(h('p', {}, m.why.join(' ')));
+    parts.push(h('p', {}, m.why.join(' ')), suggesting ? suggestionRow(`Best moves for ${m.color === 'w' ? 'Black' : 'White'} now:`) : null);
   }
   const best = m.best.san[0];
   parts.push(h('div', { class: 'actions' },
@@ -389,6 +461,7 @@ const saved = (key) => { try { return localStorage.getItem(key); } catch { retur
 const save = (key, value) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
 let muted = saved('muted') === 'yes';
 let voiceName = saved('voice');
+let suggesting = saved('suggest') !== 'no';
 const chosenVoice = () => {
   const all = voice.voices();
   return all.find((v) => v.name === voiceName) || all[0];
@@ -508,6 +581,7 @@ function renderLesson() {
 function explore(base, moves) {
   setPlaying(false);
   preview = null;
+  showBest = false;
   explorer.open(base, moves);
 }
 
@@ -544,6 +618,7 @@ function renderExplorer() {
         ? `In the game, ${side} played ${played.san}. Move a ${side.toLowerCase()} piece on the board to see what happens instead.`
         : `Move a ${side.toLowerCase()} piece on the board to carry on from here.`));
     if (bestCard) parts.push(bestCard);
+    if (suggesting && !guide) parts.push(suggestionRow(`Best moves for ${side}:`));
   } else if (node) {
     const done = node.review;
     parts.push(h('div', { class: `verdict ${done?.cls || ''}` }, done ? badge(done.cls) : null,
@@ -562,6 +637,8 @@ function renderExplorer() {
       if (done) parts.push(h('p', { class: 'gap' }, comparison(node.score, review.scores[base + 1], played.color)));
     }
     if (bestCard) parts.push(bestCard);
+    if (explorer.showBest) parts.push(suggestionRow('Best move first, then other good choices:'));
+    else if (done && suggesting && !guide && !isError(done.cls)) parts.push(suggestionRow(`Best moves for ${side} now:`));
     if (explorer.error) parts.push(h('p', { class: 'error' }, explorer.error));
     if (guide) parts.push(guideCard(mine));
     const line = h('div', { class: 'line' });
@@ -631,7 +708,8 @@ function summary() {
       ...Object.entries(CLASSES)
         .filter(([k]) => k !== 'forced' || w.counts.forced + b.counts.forced)
         .map(([k, c]) => h('tr', {}, h('th', {}, c.label), cell(w.counts[k], k),
-          h('th', { class: 'icon-col' }, badge(k)), cell(b.counts[k], k))))));
+          h('th', { class: 'icon-col' }, badge(k)), cell(b.counts[k], k))),
+      ...ratingRows())));
 }
 
 function renderGraph() {
@@ -705,6 +783,13 @@ function closePreview() {
   render();
 }
 
+function toggleSuggestions() {
+  suggesting = !suggesting;
+  save('suggest', suggesting ? 'yes' : 'no');
+  $('suggest').setAttribute('aria-pressed', String(suggesting));
+  render();
+}
+
 function flip() {
   board.flip();
   render();
@@ -720,12 +805,13 @@ function legalMoves(square) {
 function playMove(from, to, promotion) {
   setPlaying(false);
   if (!explorer.active) {
-    const next = game.moves[ply];
+    const at = showBest ? ply - 1 : ply;
+    const next = game.moves[at];
     if (!preview && next && next.from === from && next.to === to && next.promotion === promotion) {
-      goTo(ply + 1); // the move from the game itself
+      goTo(at + 1); // the move from the game itself
       return;
     }
-    const base = preview ? previewBase() : ply;
+    const base = preview ? previewBase() : at;
     explore(base, preview ? preview.moves.slice(0, preview.index + 1) : []);
   }
   // With the best move on show, the board is one step back, so play from there.
@@ -760,9 +846,11 @@ $('prev').addEventListener('click', () => step(-1));
 $('next').addEventListener('click', () => step(1));
 $('last').addEventListener('click', () => goTo(Infinity));
 $('flip').addEventListener('click', flip);
+$('suggest').addEventListener('click', toggleSuggestions);
+$('suggest').setAttribute('aria-pressed', String(suggesting));
 $('play').addEventListener('click', () => setPlaying(!timer));
 // Any other interaction takes over from autoplay.
-document.addEventListener('pointerdown', (e) => { if (timer && !e.target.closest('#play, #flip')) setPlaying(false); });
+document.addEventListener('pointerdown', (e) => { if (timer && !e.target.closest('#play, #flip, #suggest')) setPlaying(false); });
 document.querySelectorAll('[name=depth]').forEach((el) => el.addEventListener('change', () => {
   $('depth-note').textContent = `Stockfish 19 Lite, ${el.value} depth`;
 }));
@@ -778,9 +866,9 @@ document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches('textarea, input, select')) return;
   const action = {
     ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => goTo(0), End: () => goTo(Infinity),
-    f: flip, Escape: () => (lesson ? closeLesson() : explorer?.active ? leaveExplorer() : preview && closePreview()),
+    f: flip, a: toggleSuggestions, Escape: () => (lesson ? closeLesson() : explorer?.active ? leaveExplorer() : preview && closePreview()),
   }[e.key];
-  if (action) { e.preventDefault(); if (e.key !== 'f') setPlaying(false); action(); }
+  if (action) { e.preventDefault(); if (!'fa'.includes(e.key)) setPlaying(false); action(); }
   else if (e.key === ' ' && !e.target.matches('button')) { e.preventDefault(); if (lesson) toggleLesson(); else if (!$('next').disabled || timer) setPlaying(!timer); }
 });
 

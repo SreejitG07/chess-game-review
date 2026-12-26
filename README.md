@@ -6,13 +6,16 @@ Reviews run on your machine, no games are uploaded, and nothing needs installing
     npm start      # then open http://localhost:5178
     npm test
 
-Keys: Left/Right step, Home/End jump, Space plays, F flips, Esc returns to the game.
+Keys: Left/Right step, Home/End jump, Space plays, F flips, A shows or hides suggested moves, Esc returns to the game.
 
 On a mistake or blunder, "Why is it a blunder?" plays out what goes wrong, with arrows and voice. The best
 move stays hidden until you press "Show best move".
 
 During a review, press "Try a different move" (or just move a piece on the board) to see how another
 move would have changed the position. "Show best move" reveals what the engine would have played.
+
+Suggested moves appear as arrows: dark and bold for the best move, lighter and thinner for up to two others
+that are nearly as good.
 
 ## Openings
 
@@ -69,3 +72,8 @@ Stockfish.js (GPL-3.0), chess.js (BSD-2-Clause), Outfit and League Gothic (OFL-1
 Cburnett and Rfc1394 via cm-chessboard (CC BY-SA 3.0, outlines thinned), opening names from the
 chess-opening-info package (ISC). `public/credits.html` gives the required credits and
 source links, so keep it, and update it if you replace any of these files.
+
+## Chess.com ratings
+
+For games exported from Chess.com, the browser looks up both players' current ratings in Chess.com's public
+player data. The server isn't involved: Chess.com refuses automated requests. Other games show no ratings.

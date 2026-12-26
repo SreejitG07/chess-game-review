@@ -137,3 +137,16 @@ test('builds a walkthrough whose arrows match the board', async () => {
     if (process.env.SHOW) console.log(`\n${m.san}: ${steps.map((s) => s.text).join('\n   ')}`);
   });
 });
+
+test('ranks several candidate moves and leaves out much weaker ones', async () => {
+  const { rankMoves } = await load();
+  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  // White can take a free queen; nothing else comes close.
+  const free = '4k3/8/8/3q4/8/2N5/8/4K3 w - - 0 1';
+  const [open, only] = await analyseAll([{ startFen: START, ucis: [] }, { startFen: free, ucis: [] }], 12);
+  const many = rankMoves(START, open);
+  assert.equal(many.length, 3);
+  assert.ok(many[0].score.cp >= many[1].score.cp && many[1].score.cp >= many[2].score.cp);
+  assert.ok(many.every((m) => m.why.startsWith(m.move.san)));
+  assert.deepEqual(rankMoves(free, only).map((m) => m.move.san), ['Nxd5']);
+});

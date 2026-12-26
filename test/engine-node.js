@@ -18,7 +18,7 @@ exports.analyseAll = async function analyseAll(jobs, depth = 14) {
     child.stdin.write(cmds.join('\n') + '\n');
   });
   await send(['uci'], 'uciok');
-  await send(['setoption name MultiPV value 2', 'isready'], 'readyok');
+  await send(['setoption name MultiPV value 3', 'isready'], 'readyok');
   const out = [];
   for (const j of jobs) {
     const info = createInfoCollector();

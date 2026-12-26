@@ -22,13 +22,20 @@ test('every recommended opening move is legal, known theory and sound', async ()
   const size = Math.ceil(jobs.length / 8) * 2;
   const parts = [0, 1, 2, 3].map((i) => jobs.slice(i * size, (i + 1) * size));
   const results = (await Promise.all(parts.map((p) => analyseAll(p, 14)))).flat();
-  const weak = [];
-  COUNTERS.forEach(([line, san], i) => {
+  const loss = (i, [before, after]) => {
     const me = jobs[i * 2].ucis.length % 2 ? 'b' : 'w';
     const them = me === 'w' ? 'b' : 'w';
-    const loss = winChance(toWhite(results[i * 2][0], me), me) - winChance(toWhite(results[i * 2 + 1][0], them), me);
-    if (loss > 4.5) weak.push(`${line} -> ${san} loses ${loss.toFixed(1)}%, engine prefers ${results[i * 2][0].pv[0]}`);
-  });
+    return winChance(toWhite(before[0], me), me) - winChance(toWhite(after[0], them), me);
+  };
+  // A quick look can misjudge a sound move by a little, so anything doubtful gets a deeper one.
+  const doubtful = COUNTERS.map((_, i) => i).filter((i) => loss(i, results.slice(i * 2, i * 2 + 2)) > 4);
+  const weak = [];
+  await Promise.all(doubtful.slice(0, 4).map(async (i) => {
+    const deep = await analyseAll(jobs.slice(i * 2, i * 2 + 2), 19);
+    const lost = loss(i, deep);
+    if (lost > 4.5) weak.push(`${COUNTERS[i][0]} -> ${COUNTERS[i][1]} loses ${lost.toFixed(1)}%, engine prefers ${deep[0][0].pv[0]}`);
+  }));
+  assert.ok(doubtful.length <= 4, `${doubtful.length} doubtful recommendations`);
   assert.deepEqual(weak, []);
 });
 
@@ -38,6 +45,7 @@ test('lists the main replies first, each with an answer', async () => {
   const list = replies(e4.after, null, book, weights);
   const names = list.map((r) => r.move.san);
   for (const san of ['e5', 'c5', 'e6', 'c6']) assert.ok(names.includes(san), `${san} missing from ${names}`);
+  assert.deepEqual(names.slice(0, 2), ['e5', 'c5']);
   assert.equal(list.find((r) => r.move.san === 'c5').answer, 'Nf3');
   assert.equal(choices(START, null, book)[0].move.san, 'e4');
   const sicilian = lines.find(([name]) => name === 'B20 Sicilian Defense');

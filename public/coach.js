@@ -4,7 +4,7 @@ import {
 } from './review.js';
 import { SIDE, list, materialSwing, other } from './tactics.js';
 
-const COLORS = { move: '#baff00', attack: '#ffb02e', enemy: '#ff5a47' };
+const COLORS = { move: '#5a2be8', attack: '#ffb02e', enemy: '#ff5a47' };
 const arrow = (from, to, kind) => ({ from, to, color: COLORS[kind] });
 
 const standing = (score) => (score.mate === undefined

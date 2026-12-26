@@ -94,6 +94,8 @@ const recommended = new Map(COUNTERS.map(([line, san, why]) => {
   if (line) line.split(' ').forEach((m) => chess.move(m));
   return [bookKey(chess.fen()), { san, why }];
 }));
+// The list above runs from the most common openings to the rarest.
+const commonness = new Map([...recommended.keys()].map((k, i) => [k, i]));
 
 const legal = (fen, uci) => shapeMove(new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }));
 
@@ -120,8 +122,8 @@ export function choices(fen, lines, book) {
 export function replies(fen, lines, book, weights) {
   const known = new Chess(fen).moves({ verbose: true }).map(shapeMove)
     .filter((m) => book[bookKey(m.after)] !== undefined)
-    .map((m) => ({ m, main: recommended.has(bookKey(m.after)), size: weights[bookKey(m.after)] || 0 }))
-    .sort((a, b) => b.main - a.main || b.size - a.size).slice(0, 8).map((k) => k.m);
+    .map((m) => ({ m, rank: commonness.get(bookKey(m.after)) ?? Infinity, size: weights[bookKey(m.after)] || 0 }))
+    .sort((a, b) => (a.rank === b.rank ? b.size - a.size : a.rank - b.rank)).slice(0, 8).map((k) => k.m);
   const best = lines?.[0] && legal(fen, lines[0].pv[0]);
   if (best && !known.some((m) => m.uci === best.uci)) known.unshift(best);
   return known.map((move) => ({

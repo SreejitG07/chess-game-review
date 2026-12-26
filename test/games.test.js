@@ -143,6 +143,7 @@ test('sends security headers, compresses files and answers repeat visits cheaply
   assert.ok(Number(first.headers.get('content-length')) < 200000);
   assert.ok(Object.keys(await first.json()).length > 7000);
   assert.match(first.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.match(first.headers.get('content-security-policy'), /connect-src 'self' https:\/\/api\.chess\.com;/);
   const again = await fetch(`${base}/vendor/openings.json`, { headers: { 'If-None-Match': first.headers.get('etag') } });
   assert.equal(again.status, 304);
   assert.equal((await fetch(`${base}/healthz`)).status, 200);

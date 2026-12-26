@@ -10,7 +10,7 @@ const { serveFile } = require('./static.js');
 
 const SECURITY = {
   'Content-Security-Policy': [
-    "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "img-src 'self' data:",
+    "default-src 'self'", "connect-src 'self' https://api.chess.com", "script-src 'self' 'wasm-unsafe-eval'", "img-src 'self' data:",
     "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
   ].join('; '),
   'X-Content-Type-Options': 'nosniff',
