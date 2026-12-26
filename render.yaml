@@ -1,0 +1,16 @@
+# Hosting setup for render.com, on the free plan.
+# Free sites sleep after 15 quiet minutes, take about a minute to wake, and may restart at any time.
+services:
+  - type: web
+    name: chess-game-review
+    runtime: node
+    plan: free
+    numInstances: 1 # games live in memory, so there can only be one copy
+    buildCommand: node --version # nothing to install
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP # set by Cloudflare, which sits in front of every Render site
