@@ -21,8 +21,9 @@
 
     <section class="panel" aria-label="Review">
       <header class="panel-head">
-        <h1>Game Review</h1>
+        <h1 id="title">Game Review</h1>
         <span class="head-links">
+          <button class="link" id="study">Openings</button>
           <a class="link" href="play.html">Play a friend</a>
           <button class="link" id="new-game" hidden>New game</button>
         </span>
@@ -59,7 +60,7 @@
       <div class="view review" id="review" hidden>
         <div class="feedback" id="feedback" aria-live="polite"></div>
         <svg class="graph" id="graph" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Evaluation over the game. Click to jump to a move."></svg>
-        <div class="opening" id="opening"></div>
+        <div class="opening"><span id="opening"></span><button class="link" id="guide">Opening guide</button></div>
         <ol class="moves" id="moves" aria-label="Moves"></ol>
         <div class="review-actions">
           <button class="primary" id="next-error">Next mistake</button>

@@ -83,6 +83,39 @@ test('says chess notation in words', async () => {
   assert.equal(speakable('Nbd2 and the pawn on a2'), 'knight from B to D2 and the pawn on A2');
 });
 
+test('walks through why a move is bad without naming the best move', async () => {
+  const { parseGame, buildJobs, reviewGame, isError } = await load();
+  const { buildMistake } = await import('../public/coach.js');
+  const { Chess } = await import('../public/vendor/chess.js');
+  const pgns = [
+    '1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0',
+    '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3# 0-1',
+    '[SetUp "1"]\n[FEN "7k/8/6K1/8/8/8/8/5Q2 w - - 0 1"]\n\n1. Qf7 1/2-1/2',
+  ];
+  let checked = 0;
+  for (const pgn of pgns) {
+    const game = parseGame(pgn);
+    const review = reviewGame(game, await analyseAll(buildJobs(game), 12), {});
+    review.moves.forEach((m, i) => {
+      if (!isError(m.cls)) return;
+      checked++;
+      const steps = buildMistake(m, review.scores[i]);
+      const text = steps.map((s) => s.text).join(' ');
+      if (process.env.SHOW) console.log(`\n${steps.map((s) => s.text).join('\n   ')}`);
+      assert.ok(m.reasons.length && steps.length >= 3, text);
+      assert.doesNotMatch(text, /undefined|null|NaN/);
+      assert.ok(!text.includes(`best move is ${m.best.san[0]}`));
+      for (const s of steps) {
+        const board = new Chess(s.line.at(-1)?.after || m.before);
+        for (const a of s.arrows) assert.ok(board.get(a.from) || s.line.at(-1)?.from === a.from, `${s.text} ${a.from}`);
+      }
+      if (m.san === 'Nf6') assert.match(steps.at(-2).text, /Qxf7#, and that is checkmate/);
+      if (m.san === 'Qf7') assert.match(text, /stalemate/);
+    });
+  }
+  assert.ok(checked >= 5, String(checked));
+});
+
 test('builds a walkthrough whose arrows match the board', async () => {
   const { parseGame, buildJobs, reviewGame } = await load();
   const { buildLesson } = await import('../public/coach.js');

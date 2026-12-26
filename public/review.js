@@ -348,12 +348,17 @@ function explainError(ctx) {
   const me = move.color;
   const enemy = other(me);
   const why = [];
+  let cost = null;
   if (cls === 'miss') why.push(`${SIDE[enemy]}'s last move was an error, and this lets it go unpunished.`);
 
   const allowsMate = mateFor(scoreAfter) === enemy && mateFor(scoreBefore) !== enemy;
   const missedMate = mateFor(scoreBefore) === me && mateFor(scoreAfter) !== me;
   let explained = false;
 
+  if (new Chess(move.after).isStalemate()) {
+    why.push(`It is stalemate. ${SIDE[enemy]} has no legal move and is not in check, so the game is drawn at once.`);
+    explained = true;
+  }
   if (allowsMate) {
     const n = Math.abs(scoreAfter.mate);
     why.push(n <= 1
@@ -370,7 +375,7 @@ function explainError(ctx) {
     const kept = materialSwing(move.before, best.ucis, me);
     if (lost.net < 0 && kept.net > lost.net) {
       why.push(replyReason(move, reply.moves[0], reply.ucis) || `The trouble starts with ${sequence(reply)}.`);
-      why.push(`In the engine's main line, ${SIDE[me]} ends up losing ${lost.text}.`);
+      cost = `In the engine's main line, ${SIDE[me]} ends up losing ${lost.text}.`;
       explained = true;
     } else if (kept.net >= 1 && kept.net > lost.net && !missedMate) {
       why.push(`It passes up a chance to win ${kept.text}.`);
@@ -391,16 +396,16 @@ function explainError(ctx) {
   }
   const from = verdict(scoreBefore);
   const to = verdict(scoreAfter);
-  why.push(from === to
+  const change = from === to
     ? `The position was already ${to}, and this makes it ${winChance(scoreAfter, me) < 50 ? 'worse' : 'less so'} for ${SIDE[me]}.`
-    : `The position goes from ${from} to ${to}.`);
+    : `The position goes from ${from} to ${to}.`;
 
   const does = achievements(move.before, best.ucis[0], { prev, line: best.ucis, score: scoreBefore });
   let instead = does.length
     ? `${best.san[0]} ${list(does)}.`
     : `${best.san[0]} keeps the position ${verdict(scoreBefore)}. No single tactic explains it, so step through the line below to see the idea.`;
   if (allowsMate && !does.includes('is checkmate')) instead += ' It also prevents the mate.';
-  return { why, instead };
+  return { why: [...why, cost, change].filter(Boolean), reasons: why, cost, change, instead };
 }
 
 /** One sentence on why the engine's first choice in a position is good. */
@@ -431,7 +436,7 @@ export const openingName = (entry) => entry.replace(/^(\S+) (.+)$/, '$2 ($1)');
 
 // ---------- Whole-game review ----------
 
-const bookKey = (fen) => fen.split(' ').slice(0, 2).join(' ');
+export const bookKey = (fen) => fen.split(' ').slice(0, 2).join(' ');
 
 export function readLine(fen, ucis = []) {
   const chess = new Chess(fen);

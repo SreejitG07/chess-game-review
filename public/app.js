@@ -1,12 +1,13 @@
 import { Board } from './board.js';
 import { capturedPieces, h, notation } from './ui.js';
 import { EnginePool } from './engine.js';
-import { buildLesson, speakable } from './coach.js';
+import { buildLesson, buildMistake, speakable } from './coach.js';
 import * as voice from './voice.js';
 import { Explorer } from './explore.js';
+import * as openingGuide from './guide.js';
 import { Chess } from './vendor/chess.js';
 import {
-  CLASSES, buildJobs, formatScore, isError, openingName, parseGame, reviewGame, splitGames, terminalScore, winChance,
+  CLASSES, bookKey, buildJobs, formatScore, isError, openingName, parseGame, reviewGame, splitGames, terminalScore, winChance,
 } from './review.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,13 +30,19 @@ const SAMPLE = `[Event "Paris Opera"]
 
 const board = new Board($('board'));
 const openings = fetch('vendor/openings.json').then((r) => r.json()).catch(() => ({}));
+const openingLines = fetch('opening-lines.json').then((r) => r.json()).catch(() => ({ lines: [], weights: {} }));
 let games = [];
 let game = null;
 let review = null;
 let ply = 0;
 let preview = null; // { moves, index, score, key } while looking at an engine line
 let explorer = null; // the user's own what-if line
-let lesson = null; // { steps, index, base, san, paused } during a spoken walkthrough
+let showBest = false; // the best move stays hidden after an error until asked for
+let study = false; // the openings screen: a review with no game behind it
+let guide = false; // whether the opening guide is showing
+let book = {}; // position -> opening name
+let lines = { lines: [], weights: {} }; // how to reach each opening
+let lesson = null; // { steps, index, base, title, paused } during a spoken walkthrough
 let pool = null;
 
 const badge = (cls) => {
@@ -65,6 +72,9 @@ async function loadFile(file) {
 function show(view) {
   for (const id of ['import', 'progress', 'review']) $(id).hidden = id !== view;
   $('new-game').hidden = view !== 'review';
+  $('study').hidden = study;
+  $('title').textContent = document.title = study ? 'Openings' : 'Game Review';
+  $('new-game').textContent = study ? 'Review a game' : 'New game';
 }
 
 async function start(event) {
@@ -104,7 +114,7 @@ async function start(event) {
       update(++done);
     });
     if (current.cancelled) return;
-    const book = await openings;
+    book = await openings;
     review = reviewGame(game, results, book);
     explorer?.destroy();
     explorer = new Explorer(game, review, book, render);
@@ -126,9 +136,86 @@ function reset() {
   endLesson();
   explorer?.destroy();
   game = review = preview = explorer = null;
+  study = guide = false;
   ply = 0;
+  showBest = false;
   show('import');
   render();
+}
+
+// ---------- Openings ----------
+
+// The starting position never changes, so its engine lines are stored rather than worked out.
+const FIRST_LINES = [{ cp: 30, pv: ['e2e4', 'e7e5', 'g1f3', 'b8c6'] }, { cp: 28, pv: ['d2d4', 'd7d5', 'c2c4', 'e7e6'] }];
+
+/** Opens the openings screen: free play from the start with the guide on. */
+async function studyOpenings() {
+  reset();
+  [book, lines] = await Promise.all([openings, openingLines]);
+  game = { headers: {}, startFen: START, moves: [] };
+  review = reviewGame(game, [FIRST_LINES], book);
+  explorer = new Explorer(game, review, book, render);
+  study = guide = true;
+  buildMoves();
+  show('review');
+  explore(0);
+}
+
+async function openGuide() {
+  lines = await openingLines;
+  guide = true;
+  if (!explorer.active) explore(ply);
+  else render();
+}
+
+function chooseSide(color) {
+  if (board.flipped !== (color === 'b')) board.flip();
+  render();
+}
+
+const pickButton = (m, className, ...content) =>
+  h('button', { class: `pick ${className}`, onclick: () => explorer.play(m.from, m.to, m.promotion) }, h('b', {}, m.san), ...content);
+
+/** Side choice and opening search, shown at the top of the openings screen. */
+function studyControls(mine) {
+  const find = h('input', { class: 'find', type: 'text', placeholder: 'Find an opening, such as Caro-Kann', onchange: (e) => {
+    const line = lines.lines.find(([name]) => openingName(name) === e.target.value);
+    if (!line) return;
+    e.target.blur(); // the panel holds still while this box is in use
+    explore(0, openingGuide.lineMoves(line[1]));
+  } });
+  find.setAttribute('list', 'opening-names');
+  find.setAttribute('aria-label', 'Find an opening');
+  if (!$('opening-names')) {
+    document.body.append(h('datalist', { id: 'opening-names' }, ...lines.lines.map(([name]) => h('option', { value: openingName(name) }))));
+  }
+  return [h('div', { class: 'sides' }, ...[['w', 'I play White'], ['b', 'I play Black']].map(([color, label]) => {
+    const button = h('button', { onclick: () => chooseSide(color) }, label);
+    button.setAttribute('aria-pressed', String(color === mine));
+    return button;
+  })), find];
+}
+
+/** What to play next, or what to expect, for the player at the bottom of the board. */
+function guideCard(mine) {
+  const { fen, index } = explorer;
+  const engine = explorer.linesAt(index);
+  const name = openingGuide.currentOpening(playedMoves(), book);
+  const parts = [name && h('p', { class: 'opening-name' }, name)];
+  if (terminalScore(fen)) return null;
+  if (fen.split(' ')[1] === mine) {
+    const picks = openingGuide.choices(fen, engine, book);
+    parts.push(h('h3', {}, 'Your best move'), ...picks.map((p, i) => pickButton(p.move, i ? '' : 'top',
+      h('span', {}, p.name), h('em', {}, p.score ? formatScore(p.score) : ''), h('p', {}, p.why))));
+    if (!picks.length) parts.push(h('p', {}, 'Working out the best move.'));
+  } else {
+    const list = openingGuide.replies(fen, engine, book, lines.weights);
+    parts.push(h('h3', {}, index || playedMoves().length ? 'How your opponent may answer' : 'How your opponent may start'),
+      ...list.map((r) => pickButton(r.move, '', h('span', {}, [r.name, r.best && 'strongest'].filter(Boolean).join(', ')),
+        h('em', {}, r.answer ? `Play ${r.answer}` : ''))));
+    if (!list.length) parts.push(h('p', {}, 'Working out the likely replies.'));
+  }
+  return h('div', { class: 'guide' }, ...parts);
 }
 
 // ---------- Rendering ----------
@@ -167,10 +254,9 @@ function render() {
     score = preview.score;
   } else {
     board.setPosition(move ? move.after : game?.startFen || START);
-    const best = reviewed && isError(reviewed.cls) && reviewed.best.moves[0];
     board.decorate(move ? {
       from: move.from, to: move.to, cls: reviewed?.cls, glyph: reviewed && CLASSES[reviewed.cls].glyph,
-      arrows: best ? [{ from: best.from, to: best.to, color: '#baff00' }] : [],
+      arrows: showBest && reviewed ? [{ ...reviewed.best.moves[0], color: '#baff00' }] : refutation(reviewed),
     } : {});
   }
   lastScore = score;
@@ -178,15 +264,18 @@ function render() {
   renderPlayers();
   $('first').disabled = $('prev').disabled = !lesson && !exploring && !preview && ply === 0;
   $('next').disabled = lesson ? lesson.index === lesson.steps.length - 1 : exploring ? explorer.index === explorer.nodes.length : preview ? preview.index === preview.moves.length - 1 : !game || ply === game.moves.length;
+  if (study && !lesson && !explorer.index) $('first').disabled = $('prev').disabled = true;
   $('play').disabled = Boolean(lesson) || ($('next').disabled && !timer);
-  $('last').disabled = !game || (!exploring && !preview && ply === game.moves.length);
+  $('last').disabled = !game || (study && $('next').disabled) || (!exploring && !preview && ply === game.moves.length);
   if (!review) return;
   $('review').classList.toggle('exploring', Boolean(exploring || lesson));
+  $('review').classList.toggle('study', study);
   if (lesson) renderLesson();
   else if (exploring) renderExplorer();
   else renderFeedback(reviewed);
-  renderGraph();
+  if (!study) renderGraph();
   $('opening').textContent = openingName(reviewed?.opening || review.opening || '');
+  $('guide').hidden = guide || Boolean(lesson) || (book[bookKey(currentFen())] === undefined && currentFen() !== START);
   document.querySelectorAll('.moves button').forEach((b) => {
     const on = Number(b.dataset.ply) === ply;
     b.classList.toggle('on', on);
@@ -264,10 +353,14 @@ function renderFeedback(m) {
     h('div', { class: `verdict ${m.cls}` }, badge(m.cls), h('h2', {}, `${m.san} ${info.phrase}`),
       h('span', { class: `score${winChance(m.score, 'w') < 50 ? ' black' : ''}` }, scoreText)),
   ];
-  if (isError(m.cls) && m.instead) {
+  const bad = isError(m.cls) && m.instead;
+  if (bad) {
     parts.push(
       h('h3', {}, 'Why it\'s bad'), h('p', {}, m.why.join(' ')),
+      m.reply.moves.length ? h('p', { class: 'tip' }, 'The red arrow shows the reply that punishes it:') : null,
       m.reply.moves.length ? engineLine('reply', m.reply.moves, m.score) : null,
+    );
+    if (showBest) parts.push(
       h('h3', {}, `What to play instead: ${m.best.san[0]}`), h('p', {}, m.instead),
       engineLine('best', m.best.moves, review.scores[ply - 1]),
     );
@@ -276,7 +369,10 @@ function renderFeedback(m) {
   }
   const best = m.best.san[0];
   parts.push(h('div', { class: 'actions' },
-    best && m.cls !== 'forced' && !preview && whyButton(best, gameContext),
+    bad && !preview && whyBadButton(m, review.scores[ply - 1], game.moves.slice(0, ply - 1)),
+    bad && !preview && h('button', { class: 'secondary', onclick: () => { showBest = !showBest; render(); } },
+      showBest ? 'Hide best move' : 'Show best move'),
+    best && m.cls !== 'forced' && !preview && (!bad || showBest) && whyButton(best, gameContext),
     preview
       ? h('button', { class: 'secondary back', onclick: closePreview }, 'Back to the game')
       : h('button', { class: 'secondary', onclick: () => explore(ply - 1) }, 'Try a different move')));
@@ -309,15 +405,29 @@ function gameContext() {
 }
 
 function whyButton(san, context) {
-  const button = h('button', { class: 'secondary accent why', onclick: () => startLesson(san, context()) });
+  return lessonButton(`Why is ${san} best?`, () => {
+    const c = context();
+    startLesson(`Why ${san} is best`, buildLesson(c), c.base);
+  });
+}
+
+/** Explains a bad move. `base` is the moves that led up to it. */
+function whyBadButton(m, before, base) {
+  const label = CLASSES[m.cls].phrase.replace('is ', '');
+  return lessonButton(`Why is ${m.san} ${label}?`,
+    () => startLesson(`Why ${m.san} is ${label}`, buildMistake(m, before), base));
+}
+
+function lessonButton(text, onclick) {
+  const button = h('button', { class: 'secondary accent why', onclick });
   button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.500L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/></svg>';
-  button.append(`Why is ${san} best?`);
+  button.append(text);
   return button;
 }
 
-function startLesson(san, context) {
+function startLesson(title, steps, base) {
   setPlaying(false);
-  lesson = { san, steps: buildLesson(context), index: 0, base: context.base, paused: false };
+  lesson = { title, steps, index: 0, base, paused: false };
   speakStep();
 }
 
@@ -367,7 +477,7 @@ function closeLesson() {
 
 function renderLesson() {
   const box = $('feedback');
-  const { steps, index, san, paused } = lesson;
+  const { steps, index, title, paused } = lesson;
   const ended = paused && index === steps.length - 1;
   const all = voice.voices();
   const dots = h('div', { class: 'dots' }, ...steps.map((s, i) => {
@@ -383,7 +493,7 @@ function renderLesson() {
       muted ? 'Turn sound on' : 'Mute'));
   box.dataset.ply = '';
   box.replaceChildren(...[
-    h('div', { class: 'verdict' }, h('h2', {}, `Why ${san} is best`)),
+    h('div', { class: 'verdict' }, h('h2', {}, title)),
     h('p', { class: 'caption' }, steps[index].text),
     dots,
     all.length ? sound : null,
@@ -425,15 +535,16 @@ function renderExplorer() {
   const bestCard = reveal && explorer.showBest && h('div', { class: 'best-move' },
     h('small', {}, node ? `Best move instead of ${node.move.san}` : 'Best move here'),
     h('b', {}, best.san), scoreChip(best.score), h('p', {}, best.why));
-  const parts = [];
+  const mine = board.flipped ? 'b' : 'w';
+  const parts = study ? studyControls(mine) : [];
 
-  if (!node) {
+  if (!node && !study) {
     parts.push(h('div', { class: 'verdict' }, h('h2', {}, 'Your move')),
       h('p', {}, played
         ? `In the game, ${side} played ${played.san}. Move a ${side.toLowerCase()} piece on the board to see what happens instead.`
         : `Move a ${side.toLowerCase()} piece on the board to carry on from here.`));
     if (bestCard) parts.push(bestCard);
-  } else {
+  } else if (node) {
     const done = node.review;
     parts.push(h('div', { class: `verdict ${done?.cls || ''}` }, done ? badge(done.cls) : null,
       h('h2', {}, done ? `${node.move.san} ${CLASSES[done.cls].phrase}` : `Checking ${node.move.san}`)));
@@ -452,6 +563,7 @@ function renderExplorer() {
     }
     if (bestCard) parts.push(bestCard);
     if (explorer.error) parts.push(h('p', { class: 'error' }, explorer.error));
+    if (guide) parts.push(guideCard(mine));
     const line = h('div', { class: 'line' });
     nodes.forEach(({ move: m }, i) => {
       const label = m.color === 'w' || i === 0 ? h('span', { class: 'num' }, `${m.number}${m.color === 'w' ? '.' : '...'}`) : null;
@@ -460,20 +572,29 @@ function renderExplorer() {
     });
     parts.push(h('h3', {}, 'Your line'), line);
   }
+  if (guide && !node) parts.push(guideCard(mine));
+  const bad = node?.review && isError(node.review.cls);
   parts.push(h('div', { class: 'actions' },
-    reveal && h('button', { class: 'secondary accent', onclick: () => explorer.toggleBest() },
+    bad && !explorer.showBest && whyBadButton(node.review, explorer.lessonContext().score, explorer.lessonContext().base),
+    reveal && !(guide && !node) && h('button', { class: `secondary${bad ? '' : ' accent'}`, onclick: () => explorer.toggleBest() },
       explorer.showBest ? 'Hide best move' : 'Show best move'),
     reveal && explorer.showBest && h('button', { class: 'secondary', onclick: () => explorer.playBest() }, `Play ${best.san}`),
     best && (explorer.showBest || (node && !reveal)) && whyButton(best.san, () => explorer.lessonContext()),
-    reply && h('button', { class: 'secondary', onclick: () => explorer.play(reply.from, reply.to, reply.promotion) },
+    reply && !guide && h('button', { class: 'secondary', onclick: () => explorer.play(reply.from, reply.to, reply.promotion) },
       `Play best reply: ${reply.san}`),
     node && h('button', { class: 'secondary', onclick: () => explorer.go(index - 1) }, 'Undo'),
-    h('button', { class: 'secondary', onclick: leaveExplorer }, 'Back to the game')));
+    (!study || node) && h('button', { class: 'secondary', onclick: leaveExplorer }, study ? 'Start over' : 'Back to the game')));
+  const scroll = box.dataset.at === explorer.fen ? box.scrollTop : 0;
+  box.dataset.at = explorer.fen;
+  if (box.contains(document.activeElement) && document.activeElement.matches('.find')) return; // still typing
   box.dataset.ply = '';
   box.replaceChildren(...parts.filter(Boolean));
+  box.scrollTop = scroll;
 }
 
 function leaveExplorer() {
+  if (study) { explore(0); return; }
+  guide = false;
   explorer.close();
   render();
 }
@@ -557,8 +678,11 @@ function setPlaying(on) {
 function goTo(n) {
   if (!game) return;
   endLesson();
+  if (study) { explorer.go(n); return; }
+  guide = false;
   explorer?.close();
   preview = null;
+  showBest = false;
   ply = Math.max(0, Math.min(game.moves.length, n));
   render();
 }
@@ -629,6 +753,8 @@ $('import').addEventListener('drop', (e) => {
 });
 $('cancel').addEventListener('click', reset);
 $('new-game').addEventListener('click', reset);
+$('study').addEventListener('click', studyOpenings);
+$('guide').addEventListener('click', openGuide);
 $('first').addEventListener('click', () => goTo(0));
 $('prev').addEventListener('click', () => step(-1));
 $('next').addEventListener('click', () => step(1));
@@ -661,6 +787,7 @@ document.addEventListener('keydown', (e) => {
 render();
 
 // A finished live game hands its PGN over to be reviewed right away.
+if (location.hash === '#openings') studyOpenings();
 const handedOver = sessionStorage.getItem('review-pgn');
 if (handedOver) {
   sessionStorage.removeItem('review-pgn');

@@ -119,7 +119,8 @@ export class Explorer {
     const ucis = this.game.moves.slice(0, this.base).map((m) => m.uci);
     try {
       // Earlier positions first: a verdict compares the scores before and after a move.
-      for (let i = 1; i <= this.index; i++) {
+      // Two positions are enough for a verdict on the last move, so long lines open quickly.
+      for (let i = Math.max(1, this.index - 1); i <= this.index; i++) {
         const node = this.nodes[i - 1];
         if (!node.lines) {
           const { after } = node.move;
@@ -144,7 +145,7 @@ export class Explorer {
           node.lines = lines;
         }
         const played = [...this.game.moves.slice(0, this.base), ...this.nodes.slice(0, i - 1).map((n) => n.move)];
-        node.review ??= reviewMove(node.move, this.linesAt(i - 1) || [], node.lines, this.before(i - 1), this.openings,
+        if (this.linesAt(i - 1)) node.review ??= reviewMove(node.move, this.linesAt(i - 1) || [], node.lines, this.before(i - 1), this.openings,
           played.slice(0, -1));
       }
     } catch (e) {

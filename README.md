@@ -8,8 +8,20 @@ Reviews run on your machine, no games are uploaded, and nothing needs installing
 
 Keys: Left/Right step, Home/End jump, Space plays, F flips, Esc returns to the game.
 
+On a mistake or blunder, "Why is it a blunder?" plays out what goes wrong, with arrows and voice. The best
+move stays hidden until you press "Show best move".
+
 During a review, press "Try a different move" (or just move a piece on the board) to see how another
 move would have changed the position. "Show best move" reveals what the engine would have played.
+
+## Openings
+
+"Openings" lets you pick White or Black and play through any opening, or find one by name. On your turn it
+recommends a move and says why; on your opponent's turn it lists the usual replies and your answer to each.
+Every move you try is judged. "Opening guide" does the same from any opening position in a reviewed game.
+
+The recommendations are in `public/guide.js`, and `npm test` has the engine check each one. After changing
+`vendor/openings.json`, run `node tools/build-openings.mjs` to rebuild `public/opening-lines.json`.
 
 ## Playing a friend
 
@@ -42,7 +54,7 @@ Each visitor may start 20 games per 10 minutes and send 300 game requests per mi
 - `public/engine.js` runs Stockfish 19 Lite in several browser workers.
 - `public/review.js` compares each move with the engine's best, labels it and writes the explanation.
 - `public/tactics.js` finds the facts behind it: hanging pieces, forks, pins, material won in a line.
-- `public/coach.js` builds the spoken "Why is this best?" walkthrough; `voice.js` reads it aloud with the
+- `public/coach.js` builds the spoken "Why is this best?" and "Why is it a blunder?" walkthroughs; `voice.js` reads it aloud with the
   voices installed on your computer.
 - `public/explore.js` handles your own what-if moves and their live evaluation.
 - `public/app.js`, `board.js`, `pieces.js` are the interface.
