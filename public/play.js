@@ -5,7 +5,7 @@ import { addSounds, play as playSound } from './sound.js';
 import { ComputerGame, RATINGS } from './computer.js';
 import { MoveRater } from './engine.js';
 import { PRACTICE, practiceFor } from './practice.js';
-import { capturedPieces, h, notation } from './ui.js';
+import { capturedPieces, h, icon, notation } from './ui.js';
 import { Chess } from './vendor/chess.js';
 
 const $ = (id) => document.getElementById(id);
@@ -62,8 +62,8 @@ const timeLabel = (time) => {
 
 function choices(legend, name, options, chosen) {
   return h('fieldset', { class: `depth ${options.length > 3 ? 'grid' : ''}` }, h('legend', {}, legend),
-    ...options.map(([value, label]) => h('label', {},
-      h('input', { type: 'radio', name, value, checked: value === chosen }), h('span', {}, label))));
+    ...options.map(([value, label, picture]) => h('label', {},
+      h('input', { type: 'radio', name, value, checked: value === chosen }), h('span', {}, picture && icon(picture), label))));
 }
 
 function nameField() {
@@ -96,7 +96,7 @@ function form(action, ...children) {
 /** Friend or computer, at the top of the lobby. */
 function opponents(current) {
   const link = (key, href, label) => {
-    const a = h('a', { href }, label);
+    const a = h('a', { href }, icon(key), label);
     if (key === current) a.setAttribute('aria-current', 'page');
     return a;
   };
@@ -105,12 +105,15 @@ function opponents(current) {
   return nav;
 }
 
+/** The usual name for a game this long, which is also its icon. */
+const pace = (minutes) => (!minutes ? 'noclock' : minutes < 3 ? 'bullet' : minutes < 10 ? 'blitz' : minutes < 30 ? 'rapid' : 'classical');
+
 function timeChoices(usual) {
   const wanted = query.get('time');
-  const options = TIMES.map(([m, i, label]) => [`${m}+${i}`, label]);
+  const options = TIMES.map(([m, i, label]) => [`${m}+${i}`, label, pace(m)]);
   return choices('Time for each player', 'time', options, options.some(([value]) => value === wanted) ? wanted : usual);
 }
-const colorChoices = (side = 'random') => choices('You play', 'color', [['w', 'White'], ['random', 'Random'], ['b', 'Black']], side);
+const colorChoices = (side = 'random') => choices('You play', 'color', [['w', 'White', 'white'], ['random', 'Random', 'random'], ['b', 'Black', 'black']], side);
 
 // ---------- Against the computer ----------
 
@@ -136,7 +139,7 @@ function levelPicker() {
   const move = (by_) => { slider.value = Number(slider.value) + by_; show(); };
   slider.addEventListener('input', show);
   show();
-  const label = h('label', { htmlFor: 'rating' }, 'Computer level (rating)');
+  const label = h('label', { class: 'with-ico', htmlFor: 'rating' }, icon('computer'), 'Computer level (rating)');
   return h('div', { class: 'strength' }, label, h('div', { class: 'strength-now' }, number, name), h('div', { class: 'strength-row' }, less, slider, more));
 }
 
@@ -160,7 +163,7 @@ function openingPicker() {
   const wanted = query.get('opening');
   if (practiceFor(wanted) || wanted === 'surprise') select.value = wanted;
   show();
-  return h('div', { class: 'opening-choice' }, h('label', { htmlFor: 'opening' }, 'Opening to practise'), select, note);
+  return h('div', { class: 'opening-choice' }, h('label', { class: 'with-ico', htmlFor: 'opening' }, icon('openings'), 'Opening to practise'), select, note);
 }
 
 const numbered = (sans) => sans.map((san, i) => (i % 2 ? san : `${i / 2 + 1}. ${san}`)).join(' ');
@@ -470,10 +473,10 @@ function render() {
       h('button', { class: 'secondary danger', onclick: () => act('resign') }, 'Resign the game'),
       h('button', { class: 'secondary', onclick: () => { confirmResign = false; render(); } }, 'Keep playing'),
     ] : [
-      computer ? h('button', { class: 'secondary', disabled: !computer.canUndo(), onclick: () => act('undo') }, 'Take back')
-        : h('button', { class: 'secondary', disabled: offered || Boolean(state.drawOffer), onclick: () => act('draw', { accept: true }) },
+      computer ? h('button', { class: 'secondary', disabled: !computer.canUndo(), onclick: () => act('undo') }, icon('undo'), 'Take back')
+        : h('button', { class: 'secondary', disabled: offered || Boolean(state.drawOffer), onclick: () => act('draw', { accept: true }) }, icon('draw'),
         offered ? 'Draw offered' : 'Offer draw'),
-      h('button', { class: 'secondary', onclick: () => { confirmResign = true; render(); } }, 'Resign'),
+      h('button', { class: 'secondary', onclick: () => { confirmResign = true; render(); } }, icon('resign'), 'Resign'),
     ])));
   }
   const scroll = old?.scrollTop ?? 0;
@@ -492,13 +495,13 @@ function resultCard(opponent) {
   const won = state.result === (state.you === 'w' ? '1-0' : '0-1');
   const waiting = state.rematch === state.you;
   return h('div', { class: 'result' },
-    h('h2', {}, draw ? 'Draw' : won ? 'You won' : `${opponent.name} won`),
+    h('h2', { class: 'with-ico' }, icon(draw ? 'draw' : won ? 'games' : 'resign'), draw ? 'Draw' : won ? 'You won' : `${opponent.name} won`),
     h('p', {}, `${state.reason}.`),
     moves.length > 0 && h('button', { class: 'primary', onclick: () => reviewGame() }, 'Review game'),
     h('div', { class: 'actions' },
-      h('button', { class: 'secondary', disabled: waiting, onclick: () => act('rematch') },
+      h('button', { class: 'secondary', disabled: waiting, onclick: () => act('rematch') }, !waiting && icon('rematch'),
         waiting ? `Waiting for ${opponent.name}` : state.rematch ? `Accept rematch from ${opponent.name}` : 'Rematch'),
-      h('button', { class: 'secondary', onclick: newGame }, 'New game')),
+      h('button', { class: 'secondary', onclick: newGame }, icon('play'), 'New game')),
     error && h('p', { class: 'error' }, error),
     state.signs && moves.length > 0 && fairPlay());
 }
@@ -514,7 +517,7 @@ function fairPlay() {
     return turns < 8 ? 'too few moves to tell' : 'nothing unusual noticed';
   };
   return h('div', { class: 'fair-signs' },
-    h('h3', {}, 'Fair play'),
+    h('h3', { class: 'with-ico' }, icon('shield'), 'Fair play'),
     ...['w', 'b'].map((c) => h('p', {}, h('b', {}, state.players[c].name), `: ${describe(state.signs[c])}.`)),
     h('p', { class: 'small' }, 'These are signs, not proof. There can be innocent reasons, such as answering a message.'),
     h('button', { class: 'secondary accent', onclick: () => reviewGame(true) }, 'Check the moves with the engine'));

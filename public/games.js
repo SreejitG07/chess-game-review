@@ -2,7 +2,7 @@
 import { ENDGAMES } from './game-kinds.js';
 import { RESULTS, groupBy, points, scores, search, slug, unpack } from './library.js';
 import { practiceFor } from './practice.js';
-import { h } from './ui.js';
+import { h, icon } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 const PAGE = 60; // rows shown before "Show more"
@@ -41,6 +41,7 @@ function miniBoard(board, flipped = false) {
 }
 
 const last = (name) => name.split(' ').at(-1);
+const ICONS = { greatest: 'star', championships: 'crown', players: 'medal', openings: 'openings', gambits: 'flame', endgames: 'king' };
 const count = (n) => `${n.toLocaleString('en')} ${n === 1 ? 'game' : 'games'}`;
 const reviewLink = (g, section, name) => {
   const side = section === 'players' ? (g.black === name ? 'b' : 'w') : g.result === 1 ? 'b' : 'w';
@@ -153,7 +154,7 @@ function groupPage(key, group) {
     h('a', { class: 'back', href: `#${key}` }, section.title),
     h('div', { class: 'group-head' }, group.board && miniBoard(group.board),
       h('div', {}, h('h2', {}, group.year ? `${group.year}: ${group.name}` : group.name), h('p', {}, line),
-        practiceFor(group.key) && h('a', { class: 'secondary practise', href: `play.html?computer&opening=${group.key}` }, 'Practise against the computer'))),
+        practiceFor(group.key) && h('a', { class: 'secondary practise', href: `play.html?computer&opening=${group.key}` }, icon('computer'), 'Practise this opening'))),
     chips, holder,
   ].filter(Boolean);
 }
@@ -165,7 +166,7 @@ function cards(key, some) {
 
 function sectionPage(key) {
   const { title, note } = sections[key];
-  return [h('div', { class: 'section-head' }, h('div', {}, h('h2', {}, title), h('p', {}, note))), cards(key)];
+  return [h('div', { class: 'section-head' }, h('div', {}, h('h2', { class: 'with-ico' }, icon(ICONS[key]), title), h('p', {}, note))), cards(key)];
 }
 
 /** One great game a day, large, above a taste of every section. */
@@ -176,7 +177,7 @@ function overview() {
     h('div', {}, h('h2', {}, g.great.name), h('p', { class: 'players' }, `${g.white} - ${g.black}, ${g.year}`), h('p', {}, g.great.note),
       h('a', { class: 'primary', href: reviewLink(g) }, 'Play through this game')));
   return [hero, ...Object.entries(sections).map(([key, { title, groups, games: own }]) => h('section', {},
-    h('div', { class: 'section-head' }, h('h2', {}, title), h('a', { href: `#${key}` }, `See all ${(groups || own).length}`)),
+    h('div', { class: 'section-head' }, h('h2', { class: 'with-ico' }, icon(ICONS[key]), title), h('a', { href: `#${key}` }, `See all ${(groups || own).length}`)),
     cards(key, key === 'players' ? 8 : 6)))];
 }
 
@@ -205,7 +206,7 @@ try {
   const response = await fetch('games/index.json');
   if (!response.ok) throw new Error(response.status);
   build(await response.json());
-  $('tabs').replaceChildren(h('a', { href: '#' }, 'All'), ...Object.entries(sections).map(([key, { label }]) => h('a', { href: `#${key}` }, label)));
+  $('tabs').replaceChildren(h('a', { href: '#' }, icon('all'), 'All'), ...Object.entries(sections).map(([key, { label }]) => h('a', { href: `#${key}` }, icon(ICONS[key]), label)));
   show();
 } catch (e) {
   console.error(e);

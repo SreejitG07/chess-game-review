@@ -2,43 +2,45 @@
 import { h } from './ui.js';
 import { Chess } from './vendor/chess.js';
 
-const VOLUME = 0.5;
+const VOLUME = 0.4;
 let context = null;
 let muted = false;
 try { muted = localStorage.getItem('sound') === 'off'; } catch { /* private mode */ }
 
-/** A piece touching the board: a short click with a low, quickly fading body. */
-function knock(ctx, out, at, { pitch = 190, bright = 1700, gain = 0.6 } = {}) {
-  const length = Math.round(ctx.sampleRate * 0.05);
+/** How a small wooden board rings: [times the lowest note, loudness, seconds to fade]. Higher notes die away sooner. */
+const WOOD = [[1, 1, 0.085], [1.83, 0.42, 0.05], [2.92, 0.16, 0.028], [4.3, 0.06, 0.016]];
+
+/** A felt-bottomed wooden piece set down on the board: a muffled touch, then the wood's own low, short ring. */
+function knock(ctx, out, at, { pitch = 175, gain = 0.5, soft = 750 } = {}) {
+  const note = pitch * (0.96 + Math.random() * 0.08); // no two moves sound quite the same
+  const length = Math.round(ctx.sampleRate * 0.04);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buffer.getChannelData(0);
-  for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (length / 7));
-  const click = new AudioBufferSourceNode(ctx, { buffer });
-  const level = new GainNode(ctx, { gain });
-  click.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: bright })).connect(level).connect(out);
-  click.start(at);
-  tone(ctx, out, at, { pitch, gain: gain * 0.7, length: 0.09, fall: 0.6 });
+  const rise = ctx.sampleRate * 0.002;
+  for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * Math.min(1, i / rise) * Math.exp(-i / (length / 6));
+  const touch = new AudioBufferSourceNode(ctx, { buffer });
+  touch.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: soft, Q: 0.5 })).connect(new GainNode(ctx, { gain: gain * 0.6 })).connect(out);
+  touch.start(at);
+  for (const [times, loud, fade] of WOOD) {
+    const osc = new OscillatorNode(ctx, { type: 'sine', frequency: note * times });
+    const level = new GainNode(ctx, { gain: 0 });
+    level.gain.setValueAtTime(0.0001, at);
+    level.gain.exponentialRampToValueAtTime(gain * loud, at + 0.004);
+    level.gain.exponentialRampToValueAtTime(0.0001, at + 0.004 + fade * 1.6);
+    osc.connect(level).connect(out);
+    osc.start(at);
+    osc.stop(at + 0.02 + fade * 1.6);
+  }
 }
 
-function tone(ctx, out, at, { pitch, gain, length, fall = 1 }) {
-  const osc = new OscillatorNode(ctx, { type: 'sine', frequency: pitch });
-  if (fall !== 1) osc.frequency.exponentialRampToValueAtTime(pitch * fall, at + length);
-  const level = new GainNode(ctx, { gain: 0 });
-  level.gain.setValueAtTime(0.0001, at);
-  level.gain.exponentialRampToValueAtTime(gain, at + 0.006);
-  level.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  osc.connect(level).connect(out);
-  osc.start(at);
-  osc.stop(at + length + 0.02);
-}
-
+// Everything is wood on wood. What tells the moves apart is how many knocks there are, and how heavy.
 const SOUNDS = {
   move: (c, o, t) => knock(c, o, t),
-  capture: (c, o, t) => { knock(c, o, t, { pitch: 260, bright: 3200, gain: 0.7 }); knock(c, o, t + 0.045, { pitch: 170, gain: 0.5 }); },
-  castle: (c, o, t) => { knock(c, o, t); knock(c, o, t + 0.12, { pitch: 165 }); },
-  check: (c, o, t) => { knock(c, o, t); tone(c, o, t + 0.03, { pitch: 740, gain: 0.16, length: 0.22 }); },
-  promote: (c, o, t) => { knock(c, o, t); tone(c, o, t + 0.05, { pitch: 523, gain: 0.14, length: 0.18 }); tone(c, o, t + 0.14, { pitch: 784, gain: 0.14, length: 0.26 }); },
-  end: (c, o, t) => { knock(c, o, t); tone(c, o, t + 0.08, { pitch: 523, gain: 0.16, length: 0.5 }); tone(c, o, t + 0.22, { pitch: 392, gain: 0.16, length: 0.7 }); },
+  capture: (c, o, t) => { knock(c, o, t, { pitch: 235, gain: 0.36, soft: 1100 }); knock(c, o, t + 0.055, { pitch: 160, gain: 0.55 }); },
+  castle: (c, o, t) => { knock(c, o, t); knock(c, o, t + 0.13, { pitch: 155 }); },
+  check: (c, o, t) => { knock(c, o, t, { gain: 0.55 }); knock(c, o, t + 0.1, { pitch: 270, gain: 0.3 }); },
+  promote: (c, o, t) => [175, 220, 275].forEach((pitch, i) => knock(c, o, t + i * 0.09, { pitch, gain: 0.45 })),
+  end: (c, o, t) => [210, 175, 130].forEach((pitch, i) => knock(c, o, t + i * 0.15, { pitch, gain: 0.5 })),
 };
 
 /** Adds a sound to `ctx`, which may also be an offline context. */

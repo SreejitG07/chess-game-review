@@ -1,6 +1,6 @@
 // Finds finished Chess.com games by link or by player, from Chess.com's public player data.
 // Chess.com can't look a game up by its link alone, so the link is matched against a player's own list of games.
-import { player, read, sameGame } from './ratings.js';
+import { lastPart, player, read, sameGame } from './ratings.js';
 
 export const isUsername = (text) => /^[\w-]{2,30}$/.test(text);
 
@@ -29,6 +29,25 @@ export async function* playerMonths(name, signal) {
   }
 }
 
+/** A player's name as Chess.com writes it, or null if there is no such player. */
+export async function chesscomName(name, signal) {
+  const found = await read(player(name), signal);
+  return found && (lastPart(found.url) === name.toLowerCase() ? found.url.split('/').pop() : found.username);
+}
+
+/**
+ * Looks for a username on every site at once. `sites` maps a site to a function that resolves to the player's name or null.
+ * Resolves to { found: [{ site, name }], failed: [site] }.
+ */
+export async function findPlayer(name, sites, signal) {
+  const keys = Object.keys(sites);
+  const answers = await Promise.allSettled(keys.map((site) => sites[site](name, signal)));
+  return {
+    found: answers.flatMap((a, i) => (a.value ? [{ site: keys[i], name: a.value }] : [])),
+    failed: keys.filter((_, i) => answers[i].status === 'rejected'),
+  };
+}
+
 /** Whether the review can handle a game: ordinary chess with at least one move. */
 export const reviewable = (g) => g.rules === 'chess' && /(^|\s)1\.\s*\S/.test((g.pgn || '').replace(/^\[.*$/gm, ''));
 
@@ -42,9 +61,9 @@ export function describeGame(g, name) {
   };
 }
 
-/** The newest game that can be reviewed, or null. */
-export async function latestGame(name, signal) {
-  for await (const games of playerMonths(name, signal)) {
+/** The newest game that can be reviewed, or null. `pages` lists a player's games, newest first. */
+export async function latestGame(name, signal, pages = playerMonths) {
+  for await (const games of pages(name, signal)) {
     const found = games.find(reviewable);
     if (found) return describeGame(found, name);
   }

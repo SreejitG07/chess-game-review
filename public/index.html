@@ -11,12 +11,12 @@
 <body>
   <nav class="nav" aria-label="Main">
     <a class="brand" href="./" aria-current="page"><img src="icon.svg" alt="" width="32" height="32">Rookwise</a>
-    <a id="nav-play" href="play.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>Play</a>
-    <a id="nav-review" href="review.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-5 3 3 5-7"/></svg>Review</a>
-    <a id="nav-games" href="games.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 14v4M8 20h8"/></svg>Games</a>
-    <a id="nav-puzzles" href="puzzles.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4.500a2.500 2.500 0 1 1 5 0H18v4.500a2.500 2.500 0 1 1 0 5V21H4z"/></svg>Puzzles</a>
-    <a id="nav-videos" href="videos.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM10 9.500l4.500 2.500-4.500 2.500z"/></svg>Videos</a>
-    <a id="nav-openings" href="review.html#openings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.500C10 5 7 4.500 4 5v13c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5c-3-.5-6 0-8 1.500zM12 6.500v13"/></svg>Openings</a>
+    <a id="nav-play" href="play.html"><img class="ico" src="icons/play.svg" alt="">Play</a>
+    <a id="nav-review" href="review.html"><img class="ico" src="icons/review.svg" alt="">Review</a>
+    <a id="nav-games" href="games.html"><img class="ico" src="icons/games.svg" alt="">Games</a>
+    <a id="nav-puzzles" href="puzzles.html"><img class="ico" src="icons/puzzles.svg" alt="">Puzzles</a>
+    <a id="nav-videos" href="videos.html"><img class="ico" src="icons/videos.svg" alt="">Videos</a>
+    <a id="nav-openings" href="review.html#openings"><img class="ico" src="icons/openings.svg" alt="">Openings</a>
   </nav>
   <main class="layout home">
     <section class="board-area live" aria-label="A famous game, replayed">
@@ -28,46 +28,46 @@
     <section class="panel sections" aria-label="Start">
       <h1 class="sr-only">Rookwise</h1>
       <section class="section">
-        <h2>Play</h2>
+        <h2 class="with-ico"><img class="ico" src="icons/play.svg" alt="">Play</h2>
         <p>Send a friend a link, or play the computer.</p>
         <div class="quick">
-          <a href="play.html?time=1%2B0">1 min</a>
-          <a href="play.html?time=2%2B1">2 + 1</a>
-          <a href="play.html?time=3%2B0">3 min</a>
-          <a href="play.html?time=3%2B2">3 + 2</a>
-          <a href="play.html?time=5%2B0">5 min</a>
-          <a href="play.html?time=5%2B1">5 + 1</a>
-          <a href="play.html?time=10%2B0">10 min</a>
-          <a href="play.html?time=10%2B5">10 + 5</a>
+          <a href="play.html?time=1%2B0"><img class="ico" src="icons/bullet.svg" alt="">1 min</a>
+          <a href="play.html?time=2%2B1"><img class="ico" src="icons/bullet.svg" alt="">2 + 1</a>
+          <a href="play.html?time=3%2B0"><img class="ico" src="icons/blitz.svg" alt="">3 min</a>
+          <a href="play.html?time=3%2B2"><img class="ico" src="icons/blitz.svg" alt="">3 + 2</a>
+          <a href="play.html?time=5%2B0"><img class="ico" src="icons/blitz.svg" alt="">5 min</a>
+          <a href="play.html?time=5%2B1"><img class="ico" src="icons/blitz.svg" alt="">5 + 1</a>
+          <a href="play.html?time=10%2B0"><img class="ico" src="icons/rapid.svg" alt="">10 min</a>
+          <a href="play.html?time=10%2B5"><img class="ico" src="icons/rapid.svg" alt="">10 + 5</a>
         </div>
         <div class="two">
-          <a class="primary" href="play.html">Friend</a>
-          <a class="primary" href="play.html?computer">Computer</a>
+          <a class="primary" href="play.html"><img class="ico" src="icons/friend.svg" alt="">Friend</a>
+          <a class="primary" href="play.html?computer"><img class="ico" src="icons/computer.svg" alt="">Computer</a>
         </div>
       </section>
       <section class="section">
-        <h2>Review a game</h2>
-        <p>Find your mistakes and what to play instead.</p>
+        <h2 class="with-ico"><img class="ico" src="icons/review.svg" alt="">Review a game</h2>
+        <p>Paste a Chess.com or Lichess link to find your mistakes.</p>
         <form class="find-row" id="find-form">
-          <input class="find" id="find" aria-label="Chess.com game link or username" placeholder="Chess.com link or username" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <input class="find" id="find" aria-label="Chess.com or Lichess game link, or username" placeholder="Game link or username" autocomplete="off" autocapitalize="off" spellcheck="false">
           <button class="secondary">Open</button>
         </form>
-        <a class="secondary wide" href="review.html">Paste a PGN</a>
+        <a class="secondary wide" href="review.html"><img class="ico" src="icons/paste.svg" alt="">Paste a PGN</a>
       </section>
       <a class="section row" href="games.html">
-        <span><b>Explore famous games</b><small>World Championships, Magnus, Tal, Vishy and more</small></span>
+        <img class="ico" src="icons/games.svg" alt=""><span><b>Explore famous games</b><small>Champions, Magnus, Tal and Vishy</small></span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l8 7-8 7"/></svg>
       </a>
       <a class="section row" href="puzzles.html">
-        <span><b>Solve puzzles</b><small>Checkmates, forks, pins and more, by level</small></span>
+        <img class="ico" src="icons/puzzles.svg" alt=""><span><b>Solve puzzles</b><small>Checkmates, forks, pins and more, by level</small></span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l8 7-8 7"/></svg>
       </a>
       <a class="section row" href="videos.html">
-        <span><b>Watch videos</b><small>Openings, middlegames and endgames</small></span>
+        <img class="ico" src="icons/videos.svg" alt=""><span><b>Watch videos</b><small>Openings, middlegames and endgames</small></span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l8 7-8 7"/></svg>
       </a>
       <a class="section row" href="review.html#openings">
-        <span><b>Learn openings</b><small>What to play as White or Black, and why</small></span>
+        <img class="ico" src="icons/openings.svg" alt=""><span><b>Learn openings</b><small>What to play as White or Black, and why</small></span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l8 7-8 7"/></svg>
       </a>
       <a class="link credits" href="credits.html">Credits and privacy</a>

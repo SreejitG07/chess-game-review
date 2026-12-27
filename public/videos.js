@@ -1,5 +1,5 @@
 // The video library. Videos stay on YouTube, and its player loads only once someone picks a video.
-import { h } from './ui.js';
+import { h, icon } from './ui.js';
 import { SECTIONS } from './video-list.js';
 
 const $ = (id) => document.getElementById(id);
@@ -50,7 +50,7 @@ function show() {
   const key = SECTIONS[location.hash.slice(1)] ? location.hash.slice(1) : 'openings';
   close();
   $('tabs').replaceChildren(...Object.entries(SECTIONS).map(([k, { label }]) => {
-    const a = h('a', { href: `#${k}` }, label);
+    const a = h('a', { href: `#${k}` }, icon({ openings: 'openings', middlegames: 'middle', endgames: 'flag' }[k]), label);
     if (k === key) a.setAttribute('aria-current', 'true');
     return a;
   }));

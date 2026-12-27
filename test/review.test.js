@@ -150,3 +150,15 @@ test('ranks several candidate moves and leaves out much weaker ones', async () =
   assert.ok(many.every((m) => m.why.startsWith(m.move.san)));
   assert.deepEqual(rankMoves(free, only).map((m) => m.move.san), ['Nxd5']);
 });
+
+test('splits a game into opening, middlegame and endgame', async () => {
+  const { findPhases } = await load();
+  const at = (fen, number = 5) => ({ before: `${fen} w - - 0 ${number}`, number });
+  const full = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+  const ten = 'r2qk2r/pppppppp/2n5/2b5/2B5/2N5/PPPPPPPP/R2QK2R';
+  const six = '3rk2r/pppppppp/8/2b5/2B5/8/PPPPPPPP/3RK2R';
+  assert.deepEqual(findPhases([at(full), at(ten), at(full), at(six), at(ten)]), ['opening', 'middle', 'middle', 'end', 'end']);
+  assert.deepEqual(findPhases([at(full, 15), at(full, 16)]), ['opening', 'middle']);
+  assert.deepEqual(findPhases([at('rnbqk2r/pppppppp/5n2/2b5/8/8/PPPPPPPP/RNBQKBNR'), at('r1b1k3/ppppqppp/2n2n2/2b4r/8/8/PPPPPPPP/RNBQKBNR')]), ['opening', 'middle']);
+  assert.deepEqual(findPhases([at('4k3/8/8/8/8/8/4P3/4K3', 30)]), ['end']);
+});

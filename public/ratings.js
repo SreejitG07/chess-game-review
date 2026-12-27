@@ -1,4 +1,6 @@
-// Current Chess.com ratings, pictures and recent games for the two players, from Chess.com's public player data.
+// Current ratings, pictures and recent games for the two players, from Chess.com's or Lichess's public player data.
+import { lichessClass, lichessPlayers, lichessRatings, lichessRecent } from './lichess.js';
+
 const CLASSES = ['rapid', 'blitz', 'bullet', 'daily'];
 
 /** Chess.com usernames in a game's headers. Empty unless the game was played there, so names never match strangers. */
@@ -6,6 +8,17 @@ export function chesscomPlayers(headers) {
   if (!/(^|\/\/|\.)chess\.com(\/|$)/i.test(headers.Site || '') && !/^https?:\/\/(www\.)?chess\.com\//i.test(headers.Link || '')) return {};
   return Object.fromEntries(['White', 'Black'].filter((side) => /^[\w-]{2,30}$/.test(headers[side] || '')).map((side) => [side, headers[side]]));
 }
+
+/** Where a game was played, if it's a site whose players can be looked up: { site, label, players }, or null. */
+export function playedOn(headers) {
+  for (const [site, label, players] of [['chesscom', 'Chess.com', chesscomPlayers(headers)], ['lichess', 'Lichess', lichessPlayers(headers)]]) {
+    if (Object.keys(players).length) return { site, label, players };
+  }
+  return null;
+}
+
+/** The kind of game, sorted the way the site it was played on does it. */
+export const gameKind = (headers) => (playedOn(headers)?.site === 'lichess' ? lichessClass : timeClass)(headers.TimeControl);
 
 /** Which rating a time control counts towards, as Chess.com sorts them. */
 export function timeClass(control = '') {
@@ -40,7 +53,7 @@ export async function read(url, signal) {
 
 export const player = (name) => `https://api.chess.com/pub/player/${encodeURIComponent(name.toLowerCase())}`;
 
-const lastPart = (link = '') => link.split(/[?#]/)[0].split('/').filter(Boolean).pop()?.toLowerCase();
+export const lastPart = (link = '') => link.split(/[?#]/)[0].split('/').filter(Boolean).pop()?.toLowerCase();
 
 /** Whether a link or ID points to this game. A daily game's page address and the link in its PGN use different IDs. */
 export function sameGame(g, link) {
@@ -54,6 +67,9 @@ export function pickGames(games, kind, skip) {
     && !/\[SetUp "1"\]/.test(g.pgn) && (g.pgn.match(/\d+\.\s/g) || []).length >= 20)
     .sort((a, b) => b.end_time - a.end_time).map((g) => g.pgn);
 }
+
+/** Up to `count` recent games from the site this one was played on. */
+export const recentFrom = (site, name, options) => (site === 'lichess' ? lichessRecent : recentGames)(name, options);
 
 /** Up to `count` recent games, looking back through the last six months they played in. */
 export async function recentGames(name, { kind, skip, count, signal }) {
@@ -73,10 +89,16 @@ const seen = new Map();
 export const pictureUrl = (profile) => (/^https:\/\/images\.chesscomfiles\.com\//.test(profile?.avatar || '') ? profile.avatar : null);
 
 /** Resolves to { ratings, picture } or { error }. Never rejects. */
-async function lookUp(name) {
-  const key = name.toLowerCase();
+async function lookUp(name, site) {
+  const key = `${site}:${name.toLowerCase()}`;
   if (seen.has(key)) return seen.get(key);
   try {
+    if (site === 'lichess') {
+      const ratings = await lichessRatings(name);
+      if (!ratings) return { error: 'missing' };
+      seen.set(key, { ratings, picture: null });
+      return seen.get(key);
+    }
     const stats = await read(`${player(name)}/stats`);
     if (!stats) return { error: 'missing' };
     const profile = await read(player(name)).catch(() => null); // ratings still count without a picture
@@ -88,11 +110,11 @@ async function lookUp(name) {
   }
 }
 
-/** Looks up both players, one after the other as Chess.com asks. Null when it isn't a Chess.com game. */
+/** Looks up both players, one after the other as both sites ask. Null when it wasn't played on either. */
 export async function fetchRatings(headers) {
-  const players = chesscomPlayers(headers);
-  if (!Object.keys(players).length) return null;
+  const place = playedOn(headers);
+  if (!place) return null;
   const out = {};
-  for (const [side, name] of Object.entries(players)) out[side] = await lookUp(name);
+  for (const [side, name] of Object.entries(place.players)) out[side] = await lookUp(name, place.site);
   return out;
 }

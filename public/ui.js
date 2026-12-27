@@ -10,6 +10,9 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
+/** One of the site's own icons, by its file name in the icons folder. Decoration only: the words beside it say what it means. */
+export const icon = (name) => h('img', { class: 'ico', src: `icons/${name}.svg`, alt: '' });
+
 export function figure(color, type) {
   const el = h('span');
   el.innerHTML = pieceSvg(color + type, `fig ${color}`);

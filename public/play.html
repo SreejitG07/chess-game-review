@@ -10,12 +10,12 @@
 <body>
   <nav class="nav" aria-label="Main">
     <a class="brand" href="./"><img src="icon.svg" alt="" width="32" height="32">Rookwise</a>
-    <a id="nav-play" href="play.html" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>Play</a>
-    <a id="nav-review" href="review.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-5 3 3 5-7"/></svg>Review</a>
-    <a id="nav-games" href="games.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 14v4M8 20h8"/></svg>Games</a>
-    <a id="nav-puzzles" href="puzzles.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4.500a2.500 2.500 0 1 1 5 0H18v4.500a2.500 2.500 0 1 1 0 5V21H4z"/></svg>Puzzles</a>
-    <a id="nav-videos" href="videos.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM10 9.500l4.500 2.500-4.500 2.500z"/></svg>Videos</a>
-    <a id="nav-openings" href="review.html#openings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.500C10 5 7 4.500 4 5v13c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5c-3-.5-6 0-8 1.500zM12 6.500v13"/></svg>Openings</a>
+    <a id="nav-play" href="play.html" aria-current="page"><img class="ico" src="icons/play.svg" alt="">Play</a>
+    <a id="nav-review" href="review.html"><img class="ico" src="icons/review.svg" alt="">Review</a>
+    <a id="nav-games" href="games.html"><img class="ico" src="icons/games.svg" alt="">Games</a>
+    <a id="nav-puzzles" href="puzzles.html"><img class="ico" src="icons/puzzles.svg" alt="">Puzzles</a>
+    <a id="nav-videos" href="videos.html"><img class="ico" src="icons/videos.svg" alt="">Videos</a>
+    <a id="nav-openings" href="review.html#openings"><img class="ico" src="icons/openings.svg" alt="">Openings</a>
   </nav>
   <main class="layout">
     <section class="board-area live" aria-label="Chessboard">
@@ -26,7 +26,7 @@
 
     <section class="panel" aria-label="Game">
       <header class="panel-head">
-        <h1>Play</h1>
+        <h1 class="with-ico"><img class="ico" src="icons/play.svg" alt="">Play</h1>
       </header>
       <div class="view play-view" id="view"></div>
       <nav class="controls" id="controls" aria-label="Move through the game" hidden>

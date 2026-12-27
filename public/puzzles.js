@@ -2,7 +2,7 @@
 import { Board } from './board.js';
 import { Attempt, GROUPS, LEVELS, levelOf, nextPuzzle } from './puzzle-rules.js';
 import { addSounds } from './sound.js';
-import { h } from './ui.js';
+import { h, icon } from './ui.js';
 import { Chess } from './vendor/chess.js';
 
 const $ = (id) => document.getElementById(id);
@@ -108,9 +108,14 @@ async function showSolution() {
   render();
 }
 
+const ICONS = {
+  mate: 'crown', fork: 'fork', pin: 'pin', hanging: 'loose', discovered: 'reveal', backrank: 'rank', sacrifice: 'gift', endgame: 'king',
+  easy: 'easy', medium: 'medium', hard: 'hard',
+};
+
 const buttons = (label, options, chosen, onpick) => {
   const el = h('div', { class: 'chips' }, ...Object.entries(options).map(([key, { label: text }]) => {
-    const b = h('button', { onclick: () => onpick(key) }, text);
+    const b = h('button', { onclick: () => onpick(key) }, icon(ICONS[key]), text);
     b.setAttribute('aria-pressed', String(key === chosen));
     return b;
   }));
@@ -147,13 +152,13 @@ function render(note = '') {
     h('div', { class: 'task' }, h('h2', {}, title), h('p', { role: 'status' }, text), h('p', { class: 'small' }, `Rated ${attempt.rating}`)),
     over || revealed ? h('button', { class: 'primary', disabled: !over, onclick: openNext }, 'Next puzzle')
       : h('div', { class: 'actions' },
-        h('button', { class: 'secondary accent', disabled: !attempt.yourTurn || hint === 2, onclick: showHint }, hint ? 'Show the move' : 'Hint'),
-        h('button', { class: 'secondary', disabled: !attempt.yourTurn, onclick: showSolution }, 'Show solution'),
-        h('button', { class: 'secondary', onclick: openNext }, 'Skip')),
+        h('button', { class: 'secondary accent', disabled: !attempt.yourTurn || hint === 2, onclick: showHint }, icon('hint'), hint ? 'Show the move' : 'Hint'),
+        h('button', { class: 'secondary', disabled: !attempt.yourTurn, onclick: showSolution }, icon('reveal'), 'Show solution'),
+        h('button', { class: 'secondary', onclick: openNext }, icon('skip'), 'Skip')),
     h('dl', { class: 'tally' },
-      h('div', {}, h('dt', {}, 'Solved here'), h('dd', {}, `${count} of ${here.length}`)),
-      h('div', {}, h('dt', {}, 'Solved in all'), h('dd', {}, String(all.filter(([id]) => solved.has(id)).length))),
-      h('div', {}, h('dt', {}, 'Streak'), h('dd', { title: 'Solved in a row without a mistake or hint' }, String(progress.streak)))));
+      h('div', {}, h('dt', { class: 'with-ico' }, icon('target'), 'Solved here'), h('dd', {}, `${count} of ${here.length}`)),
+      h('div', {}, h('dt', { class: 'with-ico' }, icon('medal'), 'Solved in all'), h('dd', {}, String(all.filter(([id]) => solved.has(id)).length))),
+      h('div', {}, h('dt', { class: 'with-ico' }, icon('flame'), 'Streak'), h('dd', { title: 'Solved in a row without a mistake or hint' }, String(progress.streak)))));
 }
 
 fetch('puzzles.json').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })

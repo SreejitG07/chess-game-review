@@ -10,7 +10,7 @@ const { serveFile } = require('./static.js');
 
 const SECURITY = {
   'Content-Security-Policy': [
-    "default-src 'self'", "connect-src 'self' https://api.chess.com", "script-src 'self' 'wasm-unsafe-eval'", "img-src 'self' data: https://images.chesscomfiles.com https://i.ytimg.com",
+    "default-src 'self'", "connect-src 'self' https://api.chess.com https://lichess.org", "script-src 'self' 'wasm-unsafe-eval'", "img-src 'self' data: https://images.chesscomfiles.com https://i.ytimg.com",
     "frame-src https://www.youtube-nocookie.com",
     "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
   ].join('; '),

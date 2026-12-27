@@ -1,17 +1,18 @@
 import { Board } from './board.js';
 import { addSounds } from './sound.js';
-import { capturedPieces, h, notation } from './ui.js';
+import { capturedPieces, h, icon, notation } from './ui.js';
 import { EnginePool } from './engine.js';
 import { buildLesson, buildMistake, buildSequence, speakable } from './coach.js';
 import * as voice from './voice.js';
-import { chesscomPlayers, fetchRatings, recentGames, timeClass } from './ratings.js';
-import { describeGame, findGame, isUsername, latestGame, playerMonths, readLink, reviewable } from './finder.js';
+import { chesscomPlayers, fetchRatings, gameKind, playedOn, recentFrom } from './ratings.js';
+import { lichessGame, lichessName, lichessPages, lichessPlayers, lichessProblem, readLichessLink } from './lichess.js';
+import { chesscomName, describeGame, findGame, findPlayer, isUsername, latestGame, playerMonths, readLink, reviewable } from './finder.js';
 import { LEVELS, assess, compareGames, evidence } from './fairplay.js';
 import { Explorer } from './explore.js';
 import * as openingGuide from './guide.js';
 import { Chess } from './vendor/chess.js';
 import {
-  CLASSES, bookKey, buildJobs, formatScore, isError, openingName, parseGame, rankMoves, readLine, reviewGame, splitGames, terminalScore, winChance,
+  CLASSES, PHASES, bookKey, buildJobs, formatScore, isError, openingName, parseGame, rankMoves, readLine, reviewGame, splitGames, terminalScore, winChance,
 } from './review.js';
 
 const $ = (id) => document.getElementById(id);
@@ -49,7 +50,7 @@ let lines = { lines: [], weights: {} }; // how to reach each opening
 let lesson = null; // { steps, index, base, title, paused } during a spoken walkthrough
 let pool = null;
 let cameFrom = null; // the player whose list the reviewed game was picked from
-let finding = null; // stops the Chess.com search in progress
+let finding = null; // stops the search for a game in progress
 let fair = null; // { compare: { White, Black } } while the fair play check is open
 
 const badge = (cls) => {
@@ -88,7 +89,7 @@ function show(view) {
   document.title = `${$('title').textContent} - Rookwise`;
 }
 
-/** Fills in current Chess.com ratings while the review runs. The review never waits for them. */
+/** Fills in the players' current ratings while the review runs. The review never waits for them. */
 async function loadRatings(target) {
   const ratings = await fetchRatings(target.headers);
   if (!ratings || game !== target) return;
@@ -96,12 +97,12 @@ async function loadRatings(target) {
   render();
 }
 
-const RATING_KINDS = { rapid: 'Rapid', blitz: 'Blitz', bullet: 'Bullet', daily: 'Daily' };
+const RATING_KINDS = { rapid: 'Rapid', blitz: 'Blitz', bullet: 'Bullet', daily: 'Daily', classical: 'Classical' };
 
 function ratingRows() {
   const { ratings } = game;
   if (!ratings) return [];
-  const kind = timeClass(game.headers.TimeControl);
+  const kind = gameKind(game.headers);
   const row = (label, cell, cls = '') => h('tr', { class: cls }, h('th', {}, label), cell('White'), h('th', {}), cell('Black'));
   const note = (r) => (!r ? 'No account' : r.error === 'missing' ? 'Not found' : r.error ? 'Unavailable' : 'Unrated');
   const rows = Object.entries(RATING_KINDS)
@@ -112,7 +113,7 @@ function ratingRows() {
     }, k === kind ? 'this-kind' : ''));
   const gap = ['White', 'Black'].some((s) => !Object.keys(ratings[s]?.ratings || {}).length);
   return [
-    h('tr', { class: 'section' }, h('th', { colSpan: 4 }, 'Chess.com ratings now')), ...rows,
+    h('tr', { class: 'section' }, h('th', { colSpan: 4 }, `${playedOn(game.headers).label} ratings now`)), ...rows,
     ...(gap ? [row('', (side) => h('td', { class: 'zero' }, Object.keys(ratings[side]?.ratings || {}).length ? '' : note(ratings[side])))] : []),
   ];
 }
@@ -197,26 +198,33 @@ function reset() {
   render();
 }
 
-// ---------- Games from Chess.com ----------
+// ---------- Games from Chess.com and Lichess ----------
 
 const SAVED_PLAYERS = 6;
 const PAGE = 20;
+const SOURCES = { chesscom: { label: 'Chess.com', pages: playerMonths, find: chesscomName }, lichess: { label: 'Lichess', pages: lichessPages, find: lichessName } };
+/** Remembered players as { site, name }. They are stored as "name" for Chess.com and "lichess:name" for Lichess. */
 const savedPlayers = () => {
-  try { return JSON.parse(saved('players') || '[]').filter((n) => typeof n === 'string' && isUsername(n)); } catch { return []; }
+  try {
+    return JSON.parse(saved('players') || '[]').filter((n) => typeof n === 'string')
+      .map((n) => (n.startsWith('lichess:') ? { site: 'lichess', name: n.slice(8) } : { site: 'chesscom', name: n })).filter((p) => isUsername(p.name));
+  } catch { return []; }
 };
+const samePlayer = (a, b) => a.site === b.site && sameName(a.name, b.name);
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 let wanted = null; // a game link still waiting for the name of someone who played in it
 
-function savePlayer(name, keep = true) {
-  const others = savedPlayers().filter((n) => !sameName(n, name));
-  save('players', JSON.stringify(keep ? [name, ...others].slice(0, SAVED_PLAYERS) : others));
+function savePlayer(player, keep = true) {
+  const others = savedPlayers().filter((p) => !samePlayer(p, player));
+  save('players', JSON.stringify((keep ? [player, ...others].slice(0, SAVED_PLAYERS) : others).map((p) => (p.site === 'lichess' ? `lichess:${p.name}` : p.name))));
   renderSaved();
 }
 
 function renderSaved() {
-  const names = savedPlayers();
-  $('saved').hidden = !names.length;
-  $('saved').replaceChildren(...names.map((name) => h('button', { type: 'button', title: `${name}'s recent games`, onclick: () => openPlayer(name) }, name)));
+  const players = savedPlayers();
+  $('saved').hidden = !players.length;
+  $('saved').replaceChildren(...players.map((p) => h('button', { type: 'button', title: `${p.name}'s recent games on ${SOURCES[p.site].label}`, onclick: () => openPlayer(p) },
+    p.name, p.site === 'lichess' && h('small', {}, 'Lichess'))));
 }
 
 function stopFinding() {
@@ -232,17 +240,64 @@ function beginFinding() {
   return finding.signal;
 }
 
-const findProblem = (e, name) => (e.missing ? `Chess.com has no player called ${name}.` : 'Chess.com could not be reached. Try again in a moment.');
+const findProblem = (e, { site, name }) => {
+  const { label } = SOURCES[site];
+  if (e.missing) return `${label} has no player called ${name}.`;
+  if (e.refused) return `${label} didn't share ${name}'s games just now. Try again in a minute, or paste a link to one game.`;
+  return e.busy ? `${label} is asking for a short break. Try again in a minute.` : `${label} could not be reached. Try again in a moment.`;
+};
 
-function findOnChesscom(event) {
+function findOnline(event) {
   event.preventDefault();
   const text = $('find').value.trim();
   const link = readLink(text);
+  const lichess = readLichessLink(text);
+  const say = (message) => { $('find-status').textContent = message; };
   stopFinding();
-  if (link) { wanted = { ...link, text }; openLink(wanted, [link.name, ...savedPlayers()]); }
-  else if (!isUsername(text)) $('find-status').textContent = text ? 'That is not a Chess.com game link or username.' : 'Enter a Chess.com game link or username first.';
+  if (link) { wanted = { ...link, text }; openLink(wanted, [link.name, ...savedPlayers().filter((p) => p.site === 'chesscom').map((p) => p.name)]); }
+  else if (lichess) openLichess(lichess);
+  else if (!text) say('Enter a game link or username first.');
+  else if (/(^|[./])(chess\.com|lichess\.org)(\/|$)/i.test(text)) say('We can\'t find a game at that link. Open the game first, then copy its link.');
+  else if (!isUsername(text)) say(/[./]/.test(text) ? 'We can\'t find that game. Links from Chess.com and Lichess work. For another site, copy the game\'s PGN and paste it below.' : 'We can\'t find that game. Enter a game link or a username.');
   else if (wanted) openLink(wanted, [text], true);
-  else openPlayer(text);
+  else openName(text);
+}
+
+/** Looks for a username on both sites. Opens it if only one has it, and asks which one if both do. */
+async function openName(text) {
+  const signal = beginFinding();
+  const status = $('find-status');
+  status.textContent = `Looking for ${text}`;
+  const { found, failed } = await findPlayer(text, Object.fromEntries(Object.entries(SOURCES).map(([site, { find }]) => [site, find])), signal);
+  if (signal.aborted) return;
+  if (found.length > 1) {
+    status.replaceChildren(h('span', {}, `${text} is on both sites. Which one?`),
+      h('span', { class: 'which' }, ...found.map((p) => h('button', { type: 'button', class: 'secondary', onclick: () => openPlayer(p) }, SOURCES[p.site].label))));
+  } else if (found.length) openPlayer(found[0]);
+  else if (failed.length) status.textContent = `${failed.map((site) => SOURCES[site].label).join(' and ')} could not be reached. Try again in a moment.`;
+  else status.textContent = `We can't find a game or player called ${text}.`;
+}
+
+/** Opens a Lichess game from its link alone. */
+async function openLichess({ id, side, ply: at }) {
+  clearWanted();
+  const signal = beginFinding();
+  const say = (text) => { if (!signal.aborted) $('find-status').textContent = text; };
+  say('Getting the game from Lichess');
+  try {
+    const pgn = await lichessGame(id, signal);
+    if (signal.aborted) return;
+    const problem = pgn ? lichessProblem(pgn) : 'We can\'t find a game at that link.';
+    if (problem) { say(problem); return; }
+    // Without a side in the link, look from the side of someone you have looked up before.
+    const { headers } = parseGame(pgn);
+    const names = lichessPlayers(headers);
+    const mine = ['White', 'Black'].find((s) => names[s] && savedPlayers().some((p) => samePlayer(p, { site: 'lichess', name: names[s] })));
+    await startReview(pgn, side || (mine === 'Black' ? 'b' : 'w'));
+    if (at && review) goTo(at);
+  } catch (e) {
+    say(findProblem(e, { site: 'lichess' }));
+  }
 }
 
 /** Looks for a linked game among these players' games, and asks for another name if it isn't there. */
@@ -268,13 +323,13 @@ async function openLink(link, candidates, typed = false) {
       else ask(`That game isn't in the finished games of ${names.join(' or ')}. If it has just ended, try again in a few minutes. `);
       return;
     }
-    if (typed) savePlayer(name);
+    if (typed) savePlayer({ site: 'chesscom', name });
     clearWanted();
     if (!reviewable(found)) { $('find-status').textContent = 'That game can\'t be reviewed. It is a chess variant, or has no moves.'; return; }
     const { pgn, side } = describeGame(found, name);
     startReview(pgn, side);
   } catch (e) {
-    if (!signal.aborted) $('find-status').textContent = findProblem(e, names[0]);
+    if (!signal.aborted) $('find-status').textContent = findProblem(e, { site: 'chesscom', name: names[0] });
   }
 }
 
@@ -287,21 +342,23 @@ function clearWanted() {
 const dayOf = (date) => date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(date.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 
 /** A player's recent games, with a button that reviews the newest one. */
-async function openPlayer(name) {
+async function openPlayer(player) {
+  const { site, name } = player;
+  const { label, pages } = SOURCES[site];
   clearWanted();
   show('player-games');
   const signal = beginFinding();
-  const months = playerMonths(name, signal);
+  const months = pages(name, signal);
   const list = h('ol', { class: 'games' });
   const note = h('p', { role: 'status' }, 'Loading games');
   const more = h('button', { class: 'secondary', hidden: true, onclick: () => fill() }, 'Show older games');
   const latest = h('button', { class: 'primary', disabled: true, onclick: () => reviewLatest() }, 'Review latest game');
   const say = (text, error = false) => { note.textContent = text; note.className = error ? 'error' : ''; note.hidden = !text; };
   $('player-games').replaceChildren(
-    h('h2', {}, name), latest, note, list, more,
+    h('h2', {}, name, ' ', h('small', {}, `on ${label}`)), latest, note, list, more,
     h('div', { class: 'actions' },
-      h('button', { class: 'secondary', onclick: () => openPlayer(name) }, 'Check for new games'),
-      h('button', { class: 'secondary', onclick: () => { savePlayer(name, false); show('import'); } }, 'Remove player')));
+      h('button', { class: 'secondary', onclick: () => openPlayer(player) }, 'Check for new games'),
+      h('button', { class: 'secondary', onclick: () => { savePlayer(player, false); show('import'); } }, 'Remove player')));
 
   let waiting = []; // loaded but not listed yet
   let ended = false;
@@ -315,39 +372,39 @@ async function openPlayer(name) {
         else waiting.push(...value.filter(reviewable));
       }
       if (signal.aborted) return;
-      list.append(...waiting.splice(0, PAGE).map((g) => gameRow(describeGame(g, name), name)));
+      list.append(...waiting.splice(0, PAGE).map((g) => gameRow(describeGame(g, name), player)));
       say(list.children.length ? '' : 'No finished games to review yet.');
       latest.disabled = !list.children.length;
       more.hidden = ended && !waiting.length;
-      savePlayer(name);
+      savePlayer(player);
     } catch (e) {
       if (signal.aborted) return;
       ended = true; // a search that failed can't be continued
       more.hidden = true;
-      say(findProblem(e, name), true);
-      if (e.missing) savePlayer(name, false);
+      say(findProblem(e, player), true);
+      if (e.missing) savePlayer(player, false);
     }
     more.disabled = false;
   }
 
-  // Asks Chess.com again, since a game may have ended while the list was open.
+  // Asks again, since a game may have ended while the list was open.
   async function reviewLatest() {
     latest.disabled = true;
     say('Getting the latest game');
     try {
-      const found = await latestGame(name, signal);
+      const found = await latestGame(name, signal, pages);
       if (signal.aborted) return;
-      if (found) { startReview(found.pgn, found.side, name); return; }
+      if (found) { startReview(found.pgn, found.side, player); return; }
       say('No finished games to review yet.');
     } catch (e) {
-      if (!signal.aborted) say(findProblem(e, name), true);
+      if (!signal.aborted) say(findProblem(e, player), true);
     }
     latest.disabled = false;
   }
   fill();
 }
 
-const gameRow = (g, name) => h('li', {}, h('button', { class: 'pick', onclick: () => startReview(g.pgn, g.side, name) },
+const gameRow = (g, player) => h('li', {}, h('button', { class: 'pick', onclick: () => startReview(g.pgn, g.side, player) },
   h('span', { class: `swatch ${g.side}`, title: g.side === 'w' ? 'Played White' : 'Played Black' }),
   h('b', {}, g.opponent, ' ', h('small', {}, `(${g.rating})`)),
   h('em', { class: g.result }, g.result),
@@ -555,7 +612,7 @@ function renderEval(score = { cp: 0 }) {
   el.setAttribute('aria-label', `Evaluation ${text}`);
 }
 
-/** A Chess.com player's picture, or their initial. Built once per game, so stepping through moves doesn't reload it. */
+/** A player's picture, or their initial. Built once per game, so stepping through moves doesn't reload it. */
 function portrait(side) {
   const info = game?.ratings?.[side];
   if (!info) return null;
@@ -572,7 +629,7 @@ function renderPlayers() {
   for (const [id, color] of [['player-top', board.flipped ? 'w' : 'b'], ['player-bottom', board.flipped ? 'b' : 'w']]) {
     const side = color === 'w' ? 'White' : 'Black';
     const known = (v) => v && v !== '?' && v;
-    const kind = timeClass(headers.TimeControl);
+    const kind = gameKind(headers);
     const now = game?.ratings?.[side]?.ratings?.[kind]?.now;
     const clock = game?.moves.slice(0, ply).findLast((m) => m.color === color)?.clock;
     $(id).replaceChildren(
@@ -580,7 +637,7 @@ function renderPlayers() {
       ...[portrait(side)].filter(Boolean),
       h('span', { class: 'name' }, known(headers[side]) || side),
       ...(known(headers[`${side}Elo`]) ? [h('span', { class: 'rating', title: 'Rating in this game' }, `(${headers[`${side}Elo`]})`)] : []),
-      ...(now ? [h('span', { class: 'rating-now', title: `Current Chess.com ${kind} rating` }, `${now} ${kind} now`)] : []),
+      ...(now ? [h('span', { class: 'rating-now', title: `Current ${playedOn(headers).label} ${kind} rating` }, `${now} ${kind} now`)] : []),
       capturedPieces(color, playedMoves(), currentFen()),
       ...(clock ? [h('span', { class: 'clock' }, clock.replace(/^0:/, ''))] : []),
     );
@@ -952,6 +1009,21 @@ const playerName = (side) => {
 };
 const accuracyCell = (s) => h('td', {}, h('span', {}, s.accuracy === null ? '-' : s.accuracy.toFixed(1)));
 
+const PHASE_ICONS = { opening: 'openings', middle: 'middle', end: 'king' };
+
+/** How well each player did in the opening, middlegame and endgame. Pressing a name goes to where that part begins. */
+function phaseRows() {
+  const cell = (value) => {
+    if (value === null) return h('td', { class: 'zero' }, '-');
+    const bar = h('i', {});
+    bar.style.width = `${Math.round(value)}%`;
+    return h('td', {}, `${Math.round(value)}%`, h('span', { class: `meter ${value < 60 ? 'low' : ''}` }, bar));
+  };
+  return Object.entries(PHASES).filter(([p]) => review.phases.includes(p)).map(([p, label]) => h('tr', { class: 'phase' },
+    h('th', {}, h('button', { title: `Go to the ${label.toLowerCase()}`, onclick: () => goTo(review.phases.indexOf(p) + 1) }, label)),
+    cell(review.stats.w.phases[p]), h('th', { class: 'icon-col' }, icon(PHASE_ICONS[p])), cell(review.stats.b.phases[p])));
+}
+
 function summary() {
   const name = playerName;
   const { w, b } = review.stats;
@@ -961,6 +1033,7 @@ function summary() {
     h('thead', {}, h('tr', {}, h('th', {}), who('White'), h('th', { class: 'icon-col' }), who('Black'))),
     h('tbody', {},
       h('tr', { class: 'accuracy' }, h('th', {}, 'Accuracy'), accuracyCell(w), h('th', {}), accuracyCell(b)),
+      ...phaseRows(),
       h('tr', { class: 'check' }, h('td', { colSpan: 4 }, h('button', { class: 'secondary accent', onclick: openFairPlay }, 'Fair play check'))),
       ...Object.entries(CLASSES)
         .filter(([k]) => k !== 'forced' || w.counts.forced + b.counts.forced)
@@ -996,7 +1069,7 @@ function fairPlayCard() {
     const text = value(found[side]);
     return h('td', { class: text ? '' : 'zero' }, text || '-');
   }));
-  const chesscom = chesscomPlayers(game.headers);
+  const known = playedOn(game.headers)?.players || {};
   const busy = Object.values(fair.compare).some((c) => c.stop);
 
   return [
@@ -1022,10 +1095,10 @@ function fairPlayCard() {
     }),
     h('p', { class: 'tip note' }, 'This can\'t prove cheating. Honest players sometimes have a brilliant game, and careful cheating can look normal. If you\'re worried, report the game on the site where it was played rather than accusing anyone.'),
     h('h3', {}, 'Compare with their recent games'),
-    ...(Object.keys(chesscom).length ? [
+    ...(Object.keys(known).length ? [
       h('p', {}, `One game says little. This analyzes up to ${RECENT} recent rated games and shows whether this one is unusual for them. It usually takes under a minute on a computer, longer on a phone.`),
-      ...Object.keys(chesscom).map((side) => comparisonCard(side, chesscom[side], busy)),
-    ] : [h('p', {}, 'This needs a game exported from Chess.com, so their other games can be looked up.')]),
+      ...Object.keys(known).map((side) => comparisonCard(side, known[side], busy)),
+    ] : [h('p', {}, 'This needs a game from Chess.com or Lichess, so their other games can be looked up.')]),
     h('div', { class: 'actions' }, h('button', { class: 'secondary', onclick: () => { closeFairPlay(); render(); } }, 'Back to summary')),
   ];
 }
@@ -1067,8 +1140,9 @@ async function compareRecent(side, name) {
   const finish = (result) => { if (current()) { mine.compare[side] = result; show(); } };
   render();
   try {
-    const kind = timeClass(target.headers.TimeControl);
-    const pgns = await recentGames(name, { kind, skip: target.headers.Link, count: RECENT, signal: control.signal });
+    const kind = gameKind(target.headers);
+    const { site } = playedOn(target.headers);
+    const pgns = await recentFrom(site, name, { kind, skip: target.headers.Link || target.headers.Site, count: RECENT, signal: control.signal });
     const others = pgns.flatMap((pgn) => { try { return [parseGame(pgn)]; } catch { return []; } });
     if (!others.length) { finish({ error: `no other recent rated ${kind || ''} games to compare with.`.replace('  ', ' ') }); return; }
     const all = [target, ...others].map((g) => {
@@ -1095,11 +1169,11 @@ async function compareRecent(side, name) {
     const average = (list) => list.reduce((a, b) => a + b, 0) / list.length;
     const compared = compareGames(here.moves, rest.map((r) => r.moves));
     if (!compared) { finish({ error: 'too few moves counted to make a fair comparison.' }); return; }
-    const judge = (r) => assess(r.moves, { rating: r.rating, chesscom: true });
+    const judge = (r) => assess(r.moves, { rating: r.rating, chesscom: site === 'chesscom' });
     finish({
       compared, count: rest.length,
       accuracy: { here: here.accuracy, usual: average(rest.map((r) => r.accuracy)) },
-      overall: assess(rest.flatMap((r) => r.moves), { rating: average(rest.map((r) => r.rating)), chesscom: true }),
+      overall: assess(rest.flatMap((r) => r.moves), { rating: average(rest.map((r) => r.rating)), chesscom: site === 'chesscom' }),
       high: rest.filter((r) => ['look', 'unusual'].includes(judge(r).level)).length,
     });
   } catch (e) {
@@ -1121,10 +1195,12 @@ function renderGraph() {
 
 function buildMoves() {
   const rows = [];
+  let phase = null;
   review.moves.forEach((m, i) => {
     if (m.color === 'w' || !rows.length) {
+      if (review.phases[i] !== phase && !study) rows.push(h('li', { class: 'part' }, PHASES[phase = review.phases[i]]));
       rows.push(h('li', {}, h('span', { class: 'n' }, `${m.number}.`)));
-      if (m.color === 'b') rows[0].append(h('span', {}, '...'));
+      if (m.color === 'b') rows.at(-1).append(h('span', {}, '...'));
     }
     const flag = isError(m.cls) || m.cls === 'brilliant' || m.cls === 'great';
     const button = h('button', { class: flag ? `flag ${m.cls}` : '', title: CLASSES[m.cls].label, onclick: () => goTo(i + 1) },
@@ -1232,7 +1308,7 @@ window.addEventListener('pagehide', voice.stop);
 // ---------- Events ----------
 
 $('import').addEventListener('submit', start);
-$('finder').addEventListener('submit', findOnChesscom);
+$('finder').addEventListener('submit', findOnline);
 $('pgn').addEventListener('input', readGames);
 $('file').addEventListener('change', (e) => { loadFile(e.target.files[0]); e.target.value = ''; });
 $('sample').addEventListener('click', () => { $('pgn').value = SAMPLE; readGames(); });
@@ -1245,7 +1321,7 @@ $('import').addEventListener('drop', (e) => {
   loadFile(e.dataTransfer.files[0]);
 });
 $('cancel').addEventListener('click', reset);
-$('new-game').addEventListener('click', () => { const name = cameFrom; reset(); if (name) openPlayer(name); });
+$('new-game').addEventListener('click', () => { const player = cameFrom; reset(); if (player) openPlayer(player); });
 // Following this link would reload the page and lose the review.
 $('nav-review').addEventListener('click', (e) => {
   if (e.metaKey || e.ctrlKey || e.shiftKey) return;

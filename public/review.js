@@ -502,7 +502,8 @@ export function reviewGame(game, results, openings = {}) {
       ...(isError(cls) && best.ucis.length ? explainError(ctx) : { why: explainGood(ctx) }),
     };
   });
-  return { moves, scores, results, opening, stats: { w: stats(moves, scores, 'w'), b: stats(moves, scores, 'b') } };
+  const phases = findPhases(game.moves);
+  return { moves, scores, results, opening, phases, stats: { w: stats(moves, scores, 'w', phases), b: stats(moves, scores, 'b', phases) } };
 }
 
 /**
@@ -515,8 +516,26 @@ export function reviewMove(move, linesBefore, linesAfter, prev, openings, earlie
   return reviewGame({ startFen: moves[0].before, moves, earlier }, results, openings).moves.at(-1);
 }
 
+export const PHASES = { opening: 'Opening', middle: 'Middlegame', end: 'Endgame' };
+
+/**
+ * Which part of the game each move belongs to. The middlegame starts once pieces come off (ten or fewer left, not counting
+ * kings and pawns), a back rank empties, or move 15 has passed. The endgame starts when six or fewer pieces are left.
+ */
+export function findPhases(moves) {
+  let phase = 'opening';
+  return moves.map(({ before, number }) => {
+    const ranks = before.split(' ')[0].split('/');
+    const pieces = ranks.join('').match(/[nbrq]/gi)?.length || 0;
+    const home = Math.min(ranks[0].match(/[nbrqk]/g)?.length || 0, ranks[7].match(/[NBRQK]/g)?.length || 0);
+    if (pieces <= 6) phase = 'end';
+    else if (phase === 'opening' && (pieces <= 10 || home < 4 || number > 15)) phase = 'middle';
+    return phase;
+  });
+}
+
 /** Accuracy follows Lichess's published formula, so it will differ a little from chess.com's. */
-function stats(moves, scores, color) {
+function stats(moves, scores, color, phases) {
   const counts = Object.fromEntries(Object.keys(CLASSES).map((k) => [k, 0]));
   const chances = scores.map((s) => winChance(s, 'w'));
   const size = Math.max(2, Math.min(8, Math.round(moves.length / 10)));
@@ -529,12 +548,16 @@ function stats(moves, scores, color) {
     const mean = window.reduce((a, b) => a + b, 0) / window.length;
     const spread = Math.sqrt(window.reduce((a, b) => a + (b - mean) ** 2, 0) / window.length);
     own.push({
+      phase: phases[i],
       accuracy: Math.max(1, Math.min(100, 103.1668 * Math.exp(-0.04354 * m.loss) - 3.1669 + 1)),
       weight: Math.max(0.5, Math.min(12, spread)),
     });
   });
-  if (!own.length) return { accuracy: null, counts };
-  const weighted = own.reduce((a, m) => a + m.accuracy * m.weight, 0) / own.reduce((a, m) => a + m.weight, 0);
-  const harmonic = own.length / own.reduce((a, m) => a + 1 / m.accuracy, 0);
-  return { accuracy: (weighted + harmonic) / 2, counts };
+  const overall = (list) => {
+    if (!list.length) return null;
+    const weighted = list.reduce((a, m) => a + m.accuracy * m.weight, 0) / list.reduce((a, m) => a + m.weight, 0);
+    const harmonic = list.length / list.reduce((a, m) => a + 1 / m.accuracy, 0);
+    return (weighted + harmonic) / 2;
+  };
+  return { accuracy: overall(own), counts, phases: Object.fromEntries(Object.keys(PHASES).map((p) => [p, overall(own.filter((m) => m.phase === p))])) };
 }

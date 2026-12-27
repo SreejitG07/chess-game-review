@@ -22,12 +22,14 @@ the engine's move, explains why it is good or bad, and shows how the engine woul
 a spoken walkthrough. "Explain this line" has the voice talk through every move, and it judges your own move out
 loud when you play one instead of the engine's.
 
-## Games from Chess.com
+## Games from Chess.com and Lichess
 
-- Type a username to list that player's finished games, newest first. "Review latest game" checks again for the newest one.
+- Type a username to list that player's finished games (it is looked up on both sites, and you pick if both have it), newest first. "Review latest game" checks again for the newest one.
   Players you look up are remembered in your browser; "Remove player" forgets one.
 - Paste a game link to open that game. Chess.com can't look a game up by link alone, so the site searches the games of
   your remembered players, then asks for a player's name if it isn't there.
+
+- Lichess links open straight away, from the side and move in the link if it has them.
 
 Only finished games are available, and a new one can take a few minutes to appear. Variants can't be reviewed.
 
@@ -73,7 +75,7 @@ Each visitor may start 20 games per 10 minutes and send 300 game requests per mi
 - `public/tactics.js` finds the facts behind it: hanging pieces, forks, pins, material won in a line.
 - `public/coach.js` builds the spoken "Why is this best?" and "Why is it a blunder?" walkthroughs; `voice.js` reads it aloud with the
   voices installed on your computer.
-- `public/finder.js` finds finished Chess.com games by link or player; `ratings.js` gets ratings and pictures.
+- `public/finder.js` finds finished Chess.com games by link or player, and `lichess.js` does the same for Lichess; `ratings.js` gets ratings and pictures.
 - `public/explore.js` handles your own what-if moves and their live evaluation.
 - `public/index.html` and `home.js` are the home page; `review.html` holds both Game Review and Openings.
 - `public/app.js`, `board.js`, `pieces.js` are the interface.
@@ -118,6 +120,17 @@ the panel's corner to turn them off.
 when someone picks a video. The list is in `public/video-list.js`. Owners can remove videos at any time, so now and then run
 `node tools/check-videos.mjs` to see whether any have gone.
 
+## Opening, middlegame and endgame
+
+The review summary shows each player's accuracy in each part of the game, and the move list is split the same way. Press a
+part's name to go to where it begins. The rules are in `findPhases` in `public/review.js`: the middlegame starts when ten or
+fewer pieces are left (not counting kings and pawns), a back rank empties, or after move 15; the endgame starts at six or fewer.
+
+## Icons
+
+`public/icons` holds the site's own icons, one file each: pastel shapes with a raised edge and a highlight. They are images rather
+than one shared file because gradients in a shared file don't show in every browser.
+
 ## Fair play check
 
 "Fair play check" in the review summary shows both players' accuracy and how engine-like their moves were. It
@@ -147,7 +160,7 @@ Cburnett and Rfc1394 via cm-chessboard (CC BY-SA 3.0, outlines thinned), opening
 chess-opening-info package (ISC). `public/credits.html` gives the required credits and
 source links, so keep it, and update it if you replace any of these files.
 
-## Chess.com ratings
+## Current ratings
 
-For games exported from Chess.com, the browser looks up both players' current ratings and profile pictures in
+For games from Lichess, the browser looks up both players' current ratings there. For games exported from Chess.com, the browser looks up both players' current ratings and profile pictures in
 Chess.com's public player data. The server isn't involved: Chess.com refuses automated requests. Other games show no ratings.
