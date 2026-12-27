@@ -88,6 +88,36 @@ Chess.com's exact formulas are private, so numbers will not match theirs exactly
 from the Lichess puzzle collection (CC0). To choose a new set, download `lichess_db_puzzle.csv` from database.lichess.org
 and run `node tools/build-puzzles.mjs lichess_db_puzzle.csv`. `npm test` checks that every puzzle can be solved.
 
+## Playing the computer
+
+"Play the computer" has levels from 400 to 2000 in steps of 50, with or without a clock, and you can take moves back. The
+bundled Stockfish rates every legal move, and `public/computer.js` then picks one the way people of that rating tend to:
+often a good move, sometimes a slip. The levels were fitted to public Lichess games, so they are estimates. Below 600 they
+are mostly guesswork. The game stays in the browser tab and survives a reload.
+
+You can also pick an opening to practise. Its first moves are played for you, a rematch starts from the same position with
+the same side, and the list is in `public/practice.js`. Opening and gambit pages in "Games" link straight to it.
+
+## Famous games
+
+"Games" holds about 4,800 games in six sections: the greatest games, World Championships, players, openings, gambits and
+endgames. Each one opens in Review. The collection comes from pgnmentor.com. To rebuild it, put its event files
+(`WorldChamp*.pgn`, `PCAChamp*.pgn`) in a folder's `events/`, its player files in `players/`, and run
+`node tools/build-games.mjs <folder>`. The tool replays every move, names the opening, finds the ending, and picks which
+games to keep. `tools/great-games.mjs` holds the hand-picked lists and their descriptions.
+
+## Arrows and sounds
+
+On the Play, Review and Puzzles boards, right-click and drag draws an arrow, a right-click marks a square, and a normal click
+clears them. They show only on your own screen. Moves have soft sounds, made in the browser (`sound.js`), with a button in
+the panel's corner to turn them off.
+
+## Videos
+
+"Videos" has free YouTube lessons on openings, middlegames and endgames. They play in YouTube's own player, which loads only
+when someone picks a video. The list is in `public/video-list.js`. Owners can remove videos at any time, so now and then run
+`node tools/check-videos.mjs` to see whether any have gone.
+
 ## Fair play check
 
 "Fair play check" in the review summary shows both players' accuracy and how engine-like their moves were. It
@@ -112,7 +142,7 @@ flagged nobody. The engine never runs during a game, because the player could re
 
 ## Third-party files (`public/vendor`)
 
-Stockfish.js (GPL-3.0), chess.js (BSD-2-Clause), Outfit and League Gothic (OFL-1.1), chess pieces by
+Stockfish.js (GPL-3.0), chess.js (BSD-2-Clause), Outfit (OFL-1.1), chess pieces by
 Cburnett and Rfc1394 via cm-chessboard (CC BY-SA 3.0, outlines thinned), opening names from the
 chess-opening-info package (ISC). `public/credits.html` gives the required credits and
 source links, so keep it, and update it if you replace any of these files.

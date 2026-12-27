@@ -1,11 +1,13 @@
 // The puzzle screen. Puzzles come from public/puzzles.json, and progress stays in this browser.
 import { Board } from './board.js';
 import { Attempt, GROUPS, LEVELS, levelOf, nextPuzzle } from './puzzle-rules.js';
+import { addSounds } from './sound.js';
 import { h } from './ui.js';
 import { Chess } from './vendor/chess.js';
 
 const $ = (id) => document.getElementById(id);
 const board = new Board($('board'));
+addSounds(board, document.querySelector('.panel-head'));
 const progress = { solved: [], streak: 0, group: 'mate', level: 'easy' };
 try { Object.assign(progress, JSON.parse(localStorage.getItem('puzzles') || '{}')); } catch { /* start afresh */ }
 if (!GROUPS[progress.group]) progress.group = 'mate';

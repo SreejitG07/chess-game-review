@@ -1,4 +1,5 @@
 import { Board } from './board.js';
+import { addSounds } from './sound.js';
 import { capturedPieces, h, notation } from './ui.js';
 import { EnginePool } from './engine.js';
 import { buildLesson, buildMistake, buildSequence, speakable } from './coach.js';
@@ -32,6 +33,7 @@ const SAMPLE = `[Event "Paris Opera"]
 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`;
 
 const board = new Board($('board'));
+addSounds(board, document.querySelector('.panel-head'));
 const openings = fetch('vendor/openings.json').then((r) => r.json()).catch(() => ({}));
 const openingLines = fetch('opening-lines.json').then((r) => r.json()).catch(() => ({ lines: [], weights: {} }));
 let games = [];
@@ -180,6 +182,7 @@ async function startReview(text, side, from = null) {
 }
 
 function reset() {
+  if (new URLSearchParams(location.search).has('game')) history.replaceState(null, '', location.pathname);
   setPlaying(false);
   cameFrom = null;
   closeFairPlay();
@@ -1295,6 +1298,27 @@ if (handedOver) {
   sessionStorage.removeItem('review-fair');
   $('pgn').value = handedOver;
   startReview(handedOver, sessionStorage.getItem('review-side') || 'w').then(() => { if (fairFirst && review && !ply) openFairPlay(); });
+}
+
+// The Games page links to a game by name, and for endings to the move where the ending begins.
+const link = new URLSearchParams(location.search);
+if (link.has('game')) openLibraryGame(link.get('game'), link.get('side') === 'b' ? 'b' : 'w', Number(link.get('ply')) || 0);
+
+async function openLibraryGame(id, side, at) {
+  try {
+    const shelf = /^[a-z0-9-]*-([0-9a-f])[0-9a-f]{4}$/.exec(id)?.[1];
+    const response = shelf && await fetch(`games/${shelf}.json`);
+    const found = response?.ok && (await response.json())[id];
+    if (!found) throw new Error('This game is not in the library.');
+    const [White, Black, year, Result, Event, Round, WhiteElo, BlackElo, moves] = found;
+    const headers = { Event, Date: `${year}.??.??`, Round: Round || '?', White, Black, Result, ...(WhiteElo && { WhiteElo }), ...(BlackElo && { BlackElo }) };
+    const pgn = `${Object.entries(headers).map(([k, v]) => `[${k} "${v}"]`).join('\n')}\n\n${moves} ${Result}`;
+    $('pgn').value = pgn;
+    await startReview(pgn, side);
+    if (at && review) goTo(at);
+  } catch (e) {
+    $('error').textContent = e.message;
+  }
 }
 
 // So does the search box on the home page.

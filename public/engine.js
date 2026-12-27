@@ -60,6 +60,21 @@ class Engine {
   }
 }
 
+/** Rates every legal move at a low depth, for the computer opponent. */
+export class MoveRater {
+  constructor(startFen) {
+    this.startFen = startFen;
+    this.engine = new Engine();
+    this.busy = this.engine.ready.then(() => this.engine.exchange(['setoption name MultiPV value 256', 'isready'], 'readyok'));
+  }
+
+  rate(ucis) {
+    const lines = this.busy.then(() => this.engine.analyse(this.startFen, ucis, { depth: 8, movetime: 1500 }));
+    this.busy = lines.catch(() => {});
+    return lines;
+  }
+}
+
 /** A single engine for interactive use: a new request interrupts the one in progress. */
 export class LiveEngine {
   constructor() {

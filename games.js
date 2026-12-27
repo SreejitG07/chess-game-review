@@ -8,8 +8,6 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const MAX_GAMES = 1000;
 const MAX_STREAMS = { seat: 4, visitor: 30 }; // open pages listening for moves
-const other = (c) => (c === 'w' ? 'b' : 'w');
-const SIDE = { w: 'White', b: 'Black' };
 
 class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -17,6 +15,7 @@ class ApiError extends Error {
 
 exports.createGames = async function createGames({ ipHeader, limits = {} } = {}) {
   const { Chess } = await import('./public/vendor/chess.js');
+  const { SIDE, boardResult, other, timeResult, wins } = await import('./public/outcome.js');
   const games = new Map();
   const allowNew = createLimiter(limits.newGames ?? 20, 10 * MINUTE);
   const allowRequest = createLimiter(limits.requests ?? 300, MINUTE);
@@ -96,20 +95,10 @@ exports.createGames = async function createGames({ ipHeader, limits = {} } = {})
     Object.assign(g, { status: 'over', result, reason, turnSince: null, drawOffer: null });
   }
 
-  const wins = (color) => (color === 'w' ? '1-0' : '0-1');
-
-  /** A lone king, or a king with one minor piece, cannot win on time. */
-  function canWin(g, color) {
-    const men = g.chess.board().flat().filter((p) => p && p.color === color && p.type !== 'k').map((p) => p.type);
-    return men.length > 1 || (men.length === 1 && !'bn'.includes(men[0]));
-  }
-
   function checkFlag(g) {
     if (g.status !== 'playing' || !g.turnSince) return false;
-    const turn = g.chess.turn();
-    if (remaining(g, turn) > 0) return false;
-    if (canWin(g, other(turn))) end(g, wins(other(turn)), `${SIDE[turn]} ran out of time`);
-    else end(g, '1/2-1/2', `${SIDE[turn]} ran out of time, but ${SIDE[other(turn)]} cannot checkmate`);
+    if (remaining(g, g.chess.turn()) > 0) return false;
+    end(g, ...timeResult(g.chess));
     return true;
   }
 
@@ -147,12 +136,8 @@ exports.createGames = async function createGames({ ipHeader, limits = {} } = {})
       g.moves.push({ uci: move.lan, san: move.san, clock: g.clocks?.[color] ?? null });
       if (g.drawOffer !== color) g.drawOffer = null; // moving on declines the offer
 
-      const { chess } = g;
-      if (chess.isCheckmate()) end(g, wins(color), 'Checkmate');
-      else if (chess.isStalemate()) end(g, '1/2-1/2', 'Stalemate');
-      else if (chess.isInsufficientMaterial()) end(g, '1/2-1/2', 'Not enough pieces left to checkmate');
-      else if (chess.isThreefoldRepetition()) end(g, '1/2-1/2', 'The same position came up three times');
-      else if (chess.isDrawByFiftyMoves()) end(g, '1/2-1/2', 'Fifty moves without a capture or pawn move');
+      const result = boardResult(g.chess);
+      if (result) end(g, ...result);
       else startTurn(g);
     },
     /** The player's own browser reports this, so it can be faked. It is only a hint. */

@@ -1,16 +1,28 @@
-// The live game screen: create or join by link, then play. No engine is loaded here.
+// The game screen: play a friend by link, or the computer. The engine loads only for games against the computer.
 import { Board } from './board.js';
 import { shapeMove } from './review.js';
+import { addSounds, play as playSound } from './sound.js';
+import { ComputerGame, RATINGS } from './computer.js';
+import { MoveRater } from './engine.js';
+import { PRACTICE, practiceFor } from './practice.js';
 import { capturedPieces, h, notation } from './ui.js';
 import { Chess } from './vendor/chess.js';
 
 const $ = (id) => document.getElementById(id);
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const FAIR_NOTE = 'For fair play, both players see when someone leaves the page during the game.';
-const TIMES = [[3, 2, '3 + 2'], [5, 0, '5 min'], [5, 1, '5 + 1'], [10, 0, '10 min'], [10, 5, '10 + 5'], [15, 10, '15 + 10'], [30, 0, '30 min'], [0, 0, 'No clock']];
+const TIMES = [
+  [1, 0, '1 min'], [1, 1, '1 + 1'], [2, 1, '2 + 1'], [3, 0, '3 min'],
+  [3, 2, '3 + 2'], [5, 0, '5 min'], [5, 1, '5 + 1'], [5, 5, '5 + 5'],
+  [10, 0, '10 min'], [10, 5, '10 + 5'], [15, 10, '15 + 10'], [20, 0, '20 min'],
+  [30, 0, '30 min'], [30, 20, '30 + 20'], [60, 0, '60 min'], [0, 0, 'No clock'],
+];
 
 const board = new Board($('board'));
-const gameId = new URLSearchParams(location.search).get('g');
+addSounds(board, document.querySelector('.panel-head'));
+const query = new URLSearchParams(location.search);
+const gameId = query.get('g');
+let computer = null; // the game against the computer, if that is what this is
 let token = null;
 let state = null; // latest update from the server
 let receivedAt = 0;
@@ -43,7 +55,7 @@ async function api(path, body) {
 const timeLabel = (time) => {
   if (!time) return 'no clock';
   const minutes = time.initial / 60000;
-  return time.increment ? `${minutes} + ${time.increment / 1000}` : `${minutes} minutes each`;
+  return time.increment ? `${minutes} + ${time.increment / 1000}` : `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} each`;
 };
 
 // ---------- Before the game ----------
@@ -70,7 +82,7 @@ function form(action, ...children) {
     button.disabled = true;
     problem.textContent = '';
     const data = new FormData(el);
-    storage.set(localStorage, 'name', (data.get('name') || '').trim());
+    if (data.has('name')) storage.set(localStorage, 'name', data.get('name').trim());
     try {
       await action(data);
     } catch (err) {
@@ -81,17 +93,133 @@ function form(action, ...children) {
   return el;
 }
 
+/** Friend or computer, at the top of the lobby. */
+function opponents(current) {
+  const link = (key, href, label) => {
+    const a = h('a', { href }, label);
+    if (key === current) a.setAttribute('aria-current', 'page');
+    return a;
+  };
+  const nav = h('nav', { class: 'tabs' }, link('friend', 'play.html', 'A friend'), link('computer', 'play.html?computer', 'The computer'));
+  nav.setAttribute('aria-label', 'Opponent');
+  return nav;
+}
+
+function timeChoices(usual) {
+  const wanted = query.get('time');
+  const options = TIMES.map(([m, i, label]) => [`${m}+${i}`, label]);
+  return choices('Time for each player', 'time', options, options.some(([value]) => value === wanted) ? wanted : usual);
+}
+const colorChoices = (side = 'random') => choices('You play', 'color', [['w', 'White'], ['random', 'Random'], ['b', 'Black']], side);
+
+// ---------- Against the computer ----------
+
+const LEVEL_NAMES = [[700, 'New to chess'], [1000, 'Beginner'], [1300, 'Casual player'], [1600, 'Improving player'], [1900, 'Club player'], [Infinity, 'Strong club player']];
+
+function levelPicker() {
+  const { from, to, step: by } = RATINGS;
+  const slider = h('input', { type: 'range', name: 'rating', id: 'rating', min: from, max: to, step: by, value: storage.get(localStorage, 'computer-rating') || 800 });
+  const number = h('b', {});
+  const name = h('span', {});
+  const less = h('button', { type: 'button', class: 'secondary', onclick: () => move(-by) }, '\u2212');
+  const more = h('button', { type: 'button', class: 'secondary', onclick: () => move(by) }, '+');
+  less.setAttribute('aria-label', 'Lower level');
+  more.setAttribute('aria-label', 'Higher level');
+  const show = () => {
+    const value = Number(slider.value);
+    number.textContent = value;
+    name.textContent = LEVEL_NAMES.find(([below]) => value < below)[1];
+    slider.setAttribute('aria-valuetext', `${value}, ${name.textContent}`);
+    less.disabled = value <= from;
+    more.disabled = value >= to;
+  };
+  const move = (by_) => { slider.value = Number(slider.value) + by_; show(); };
+  slider.addEventListener('input', show);
+  show();
+  const label = h('label', { htmlFor: 'rating' }, 'Computer level (rating)');
+  return h('div', { class: 'strength' }, label, h('div', { class: 'strength-now' }, number, name), h('div', { class: 'strength-row' }, less, slider, more));
+}
+
+/** The opening to start from. Choosing one also picks the side that plays it. */
+function openingPicker() {
+  const options = (side) => PRACTICE.filter((o) => o.side === side).map((o) => h('option', { value: o.key }, o.name));
+  const select = h('select', { name: 'opening', id: 'opening' },
+    h('option', { value: '' }, 'None, start from the first move'), h('option', { value: 'surprise' }, 'Surprise me'),
+    h('optgroup', { label: 'For White' }, ...options('w')), h('optgroup', { label: 'For Black' }, ...options('b')));
+  const note = h('p', { class: 'small' });
+  const show = () => {
+    const opening = practiceFor(select.value);
+    note.textContent = opening ? numbered(opening.moves) : select.value ? 'One of these openings, picked at random.' : '';
+    note.hidden = !note.textContent;
+    return opening;
+  };
+  select.addEventListener('change', () => {
+    const opening = show();
+    if (opening) select.form.querySelector(`[name=color][value=${opening.side}]`).checked = true;
+  });
+  const wanted = query.get('opening');
+  if (practiceFor(wanted) || wanted === 'surprise') select.value = wanted;
+  show();
+  return h('div', { class: 'opening-choice' }, h('label', { htmlFor: 'opening' }, 'Opening to practise'), select, note);
+}
+
+const numbered = (sans) => sans.map((san, i) => (i % 2 ? san : `${i / 2 + 1}. ${san}`)).join(' ');
+
+function showComputerLobby() {
+  $('view').replaceChildren(form(async (data) => {
+    const [minutes, increment] = data.get('time').split('+').map(Number);
+    const rating = Number(data.get('rating'));
+    storage.set(localStorage, 'computer-rating', rating);
+    const color = data.get('color') === 'random' ? 'wb'[Math.floor(Math.random() * 2)] : data.get('color');
+    const chosen = data.get('opening');
+    const opening = chosen === 'surprise' ? PRACTICE[Math.floor(Math.random() * PRACTICE.length)] : practiceFor(chosen);
+    history.replaceState(null, '', 'play.html?computer'); // so that a reload carries on with this game
+    startComputer({ name: myName(), color, rating, minutes, increment, opening });
+  },
+  opponents('computer'),
+  levelPicker(),
+  openingPicker(),
+  timeChoices('0+0'),
+  colorChoices(practiceFor(query.get('opening'))?.side),
+  h('button', { class: 'primary', type: 'submit' }, 'Play')));
+}
+
+function startComputer(setup) {
+  const engine = new MoveRater(START);
+  computer = new ComputerGame(setup, (ucis) => engine.rate(ucis), {
+    onUpdate: update,
+    onSave: (data) => storage.set(sessionStorage, 'computer-game', JSON.stringify(data)),
+    onError: (e) => { console.error(e); error = 'The computer could not move. Reload the page to carry on.'; render(); },
+  });
+  render(); // the first update came before `computer` was set
+}
+
+function openComputer() {
+  let saved = null;
+  try { saved = JSON.parse(storage.get(sessionStorage, 'computer-game')); } catch { /* start afresh */ }
+  if (saved?.moves?.length && !query.has('opening')) startComputer(saved);
+  else showComputerLobby();
+}
+
+function newGame() {
+  if (computer) storage.set(sessionStorage, 'computer-game', '');
+  const opening = computer?.data.opening?.key;
+  location.href = computer ? `play.html?computer${opening ? `&opening=${opening}` : ''}` : 'play.html';
+}
+
+// ---------- Against a friend ----------
+
 function showLobby() {
-  const wantedTime = new URLSearchParams(location.search).get('time');
   $('view').replaceChildren(form(async (data) => {
     const [minutes, increment] = data.get('time').split('+').map(Number);
     const made = await api('games', { name: data.get('name'), color: data.get('color'), minutes, increment });
     remember(made);
     location.search = `?g=${made.id}`;
   },
+  opponents('friend'),
   nameField(),
-  choices('Time for each player', 'time', TIMES.map(([m, i, label]) => [`${m}+${i}`, label]), TIMES.some(([m, i]) => `${m}+${i}` === wantedTime) ? wantedTime : '10+0'),
-  choices('You play', 'color', [['w', 'White'], ['random', 'Random'], ['b', 'Black']], 'random'),
+  timeChoices('10+0'),
+  colorChoices(),
   h('button', { class: 'primary split', type: 'submit' }, h('b', {}, 'Create game link'), h('small', {}, 'Your friend opens it and you play'))));
   $('view').firstChild.append(h('a', { class: 'link credits', href: 'credits.html' }, 'Credits and privacy'));
 }
@@ -208,7 +336,13 @@ function update(next) {
     if (board.flipped !== (next.you === 'b')) board.flip();
   }
   if (newRound) reportedAway = null;
+  if (next.moves.length < moves.length) { // a move was taken back
+    moves.length = next.moves.length;
+    pending = null;
+    viewing = null;
+  }
   const grew = next.moves.length > moves.length;
+  const ended = state?.status === 'playing' && next.status === 'over' && !grew; // resigned, agreed or out of time
   state = next;
   receivedAt = performance.now();
   error = '';
@@ -220,12 +354,13 @@ function update(next) {
   if (next.status !== 'playing') confirmResign = false;
   if (next.status === 'playing') reportAway();
   if (next.status === 'waiting') { board.setPosition(START); renderPlayers(); showInvite(); } else render();
+  if (ended) playSound('end');
 }
 
 // Tells the server when this page is left or returned to during a game, for the fair play signs.
 let reportedAway = null;
 function reportAway() {
-  if (state?.status !== 'playing') return;
+  if (!gameId || state?.status !== 'playing') return;
   const away = document.hidden || !document.hasFocus();
   if (away === reportedAway) return;
   reportedAway = away;
@@ -239,6 +374,7 @@ window.addEventListener('blur', reportAway);
 
 async function act(action, body = {}) {
   error = '';
+  if (computer) { computer.act(action, body); return; }
   try {
     await api(`games/${encodeURIComponent(gameId)}/${action}`, { token, ...body });
   } catch (e) {
@@ -250,7 +386,7 @@ async function act(action, body = {}) {
 
 // Hosts put quiet sites to sleep, which would end a game while someone is thinking.
 setInterval(() => {
-  if (state && state.status !== 'over') fetch(`/api/games/${encodeURIComponent(gameId)}`).catch(() => {});
+  if (gameId && state && state.status !== 'over') fetch(`/api/games/${encodeURIComponent(gameId)}`).catch(() => {});
 }, 4 * 60 * 1000);
 
 // ---------- Playing ----------
@@ -318,7 +454,8 @@ function render() {
   const over = state.status === 'over';
   const opponent = state.players[state.you === 'w' ? 'b' : 'w'];
   const parts = [over ? resultCard(opponent) : h('div', { class: 'status' },
-    h('div', {}, myTurn() ? 'Your turn' : `Waiting for ${opponent.name}`),
+    h('div', {}, myTurn() ? 'Your turn' : computer ? `${opponent.name} is thinking` : `Waiting for ${opponent.name}`),
+    state.opening && h('p', { class: 'small' }, state.opening),
     error && h('p', { class: 'error' }, error))];
   parts[0].setAttribute('role', 'status');
   if (state.drawOffer && state.drawOffer !== state.you) {
@@ -333,7 +470,8 @@ function render() {
       h('button', { class: 'secondary danger', onclick: () => act('resign') }, 'Resign the game'),
       h('button', { class: 'secondary', onclick: () => { confirmResign = false; render(); } }, 'Keep playing'),
     ] : [
-      h('button', { class: 'secondary', disabled: offered || Boolean(state.drawOffer), onclick: () => act('draw', { accept: true }) },
+      computer ? h('button', { class: 'secondary', disabled: !computer.canUndo(), onclick: () => act('undo') }, 'Take back')
+        : h('button', { class: 'secondary', disabled: offered || Boolean(state.drawOffer), onclick: () => act('draw', { accept: true }) },
         offered ? 'Draw offered' : 'Offer draw'),
       h('button', { class: 'secondary', onclick: () => { confirmResign = true; render(); } }, 'Resign'),
     ])));
@@ -360,9 +498,9 @@ function resultCard(opponent) {
     h('div', { class: 'actions' },
       h('button', { class: 'secondary', disabled: waiting, onclick: () => act('rematch') },
         waiting ? `Waiting for ${opponent.name}` : state.rematch ? `Accept rematch from ${opponent.name}` : 'Rematch'),
-      h('button', { class: 'secondary', onclick: () => { location.href = 'play.html'; } }, 'New game')),
+      h('button', { class: 'secondary', onclick: newGame }, 'New game')),
     error && h('p', { class: 'error' }, error),
-    moves.length > 0 && fairPlay());
+    state.signs && moves.length > 0 && fairPlay());
 }
 
 /** What was noticed about each player during the game. Signs, not proof. */
@@ -409,7 +547,7 @@ function reviewGame(fair = false) {
   };
   const date = new Date();
   const headers = {
-    Event: 'Game with a friend', Date: [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('.'),
+    Event: computer ? 'Game against the computer' : 'Game with a friend', Date: [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('.'),
     White: state.players.w.name, Black: state.players.b.name, Result: state.result,
     ...(state.time && { TimeControl: `${state.time.initial / 1000}+${state.time.increment / 1000}` }), Termination: state.reason,
   };
@@ -431,7 +569,7 @@ $('last').addEventListener('click', () => goTo(Infinity));
 const flip = () => { board.flip(); renderPlayers(); };
 $('flip').addEventListener('click', flip);
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches('input')) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches('input, select')) return;
   const action = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => goTo(0), End: () => goTo(Infinity), f: flip }[e.key];
   if (action) { e.preventDefault(); action(); }
 });
@@ -439,4 +577,5 @@ document.addEventListener('keydown', (e) => {
 board.setPosition(START);
 renderPlayers();
 if (gameId) openGame();
+else if (query.has('computer')) openComputer();
 else showLobby();

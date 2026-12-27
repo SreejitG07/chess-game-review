@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Games - Rookwise</title>
+  <meta name="description" content="World Championship games, the greatest games ever played, and thousands more by player, opening, gambit and endgame.">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="./"><img src="icon.svg" alt="" width="32" height="32">Rookwise</a>
+    <a id="nav-play" href="play.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>Play</a>
+    <a id="nav-review" href="review.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-5 3 3 5-7"/></svg>Review</a>
+    <a id="nav-games" href="games.html" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 14v4M8 20h8"/></svg>Games</a>
+    <a id="nav-puzzles" href="puzzles.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4.500a2.500 2.500 0 1 1 5 0H18v4.500a2.500 2.500 0 1 1 0 5V21H4z"/></svg>Puzzles</a>
+    <a id="nav-videos" href="videos.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM10 9.500l4.500 2.500-4.500 2.500z"/></svg>Videos</a>
+    <a id="nav-openings" href="review.html#openings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.500C10 5 7 4.500 4 5v13c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5c-3-.5-6 0-8 1.500zM12 6.500v13"/></svg>Openings</a>
+  </nav>
+  <main class="library archive">
+    <header class="library-head">
+      <h1><a href="games.html">Games</a></h1>
+      <input type="search" id="search" placeholder="Player, opening or year" aria-label="Search all games" autocomplete="off" spellcheck="false">
+    </header>
+    <nav class="tabs" id="tabs" aria-label="Sections"></nav>
+    <div id="view" aria-live="polite"><p>Loading the games...</p></div>
+    <p class="small">Game records from <a href="https://www.pgnmentor.com" target="_blank" rel="noopener">PGN Mentor</a>. <a href="credits.html">Credits and privacy</a></p>
+  </main>
+  <script type="module" src="games.js"></script>
+</body>
+</html>

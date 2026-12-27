@@ -3,6 +3,7 @@ import { pieceSvg } from './pieces.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const FILES = 'abcdefgh';
+const PEN = '#17b890'; // the user's own arrows, unlike any the engine draws
 
 export class Board {
   constructor(root) {
@@ -15,10 +16,13 @@ export class Board {
     this.arrows = document.createElementNS(SVG, 'svg');
     this.arrows.setAttribute('viewBox', '0 0 8 8');
     this.arrows.classList.add('arrows');
+    this.pen = this.arrows.cloneNode();
+    this.drawn = new Map(); // the user's arrows and squares: 'e2e4' or 'e4'
     this.badgeLayer = document.createElement('div');
     this.hints = document.createElement('div');
-    root.append(this.squares, this.marks, this.hints, this.pieceLayer, this.arrows, this.badgeLayer);
+    root.append(this.squares, this.marks, this.hints, this.pieceLayer, this.arrows, this.badgeLayer, this.pen);
     this.drawSquares();
+    this.setUpPen();
     this.setUpInput();
   }
 
@@ -68,9 +72,54 @@ export class Board {
     return this.flipped ? FILES[7 - x] + (y + 1) : FILES[x] + (8 - y);
   }
 
+  /** Right-click and drag draws an arrow, a right-click marks a square, and a normal click clears them. */
+  setUpPen() {
+    let from = null;
+    let to = null;
+    const isPen = (e) => e.button === 2 || (e.button === 0 && e.ctrlKey); // Control-click is a right-click on a Mac
+    this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.root.addEventListener('pointerdown', (e) => {
+      if (!isPen(e)) { if (!e.button) this.clearPen(); return; }
+      if (this.drag) return;
+      from = to = this.squareAt(e);
+      this.root.setPointerCapture(e.pointerId);
+    });
+    this.root.addEventListener('pointermove', (e) => {
+      if (!from || this.squareAt(e) === to) return;
+      to = this.squareAt(e);
+      this.drawPen(to && to !== from ? from + to : null);
+    });
+    this.root.addEventListener('pointerup', () => {
+      if (from && to) {
+        const key = from === to ? from : from + to;
+        if (!this.drawn.delete(key)) this.drawn.set(key, true);
+      }
+      from = to = null;
+      this.drawPen();
+    });
+    this.root.addEventListener('pointercancel', () => { from = to = null; this.drawPen(); });
+  }
+
+  drawPen(unfinished) {
+    this.pen.replaceChildren();
+    for (const key of [...this.drawn.keys(), unfinished].filter(Boolean)) {
+      if (key.length === 4) { this.drawArrow({ from: key.slice(0, 2), to: key.slice(2), color: PEN }, this.pen); continue; }
+      const [x, y] = this.xy(key);
+      const el = document.createElementNS(SVG, 'rect');
+      for (const [name, value] of Object.entries({ x, y, width: 1, height: 1, fill: PEN, opacity: 0.45 })) el.setAttribute(name, value);
+      this.pen.append(el);
+    }
+  }
+
+  clearPen() {
+    if (!this.drawn.size) return;
+    this.drawn.clear();
+    this.drawPen();
+  }
+
   setUpInput() {
     this.root.addEventListener('pointerdown', (e) => {
-      if (e.button || !this.legalMoves || e.target.closest('.promotion')) return;
+      if (e.button || e.ctrlKey || !this.legalMoves || e.target.closest('.promotion')) return;
       this.closePromotion();
       const square = this.squareAt(e);
       if (this.selected && this.targets.some((t) => t.to === square)) {
@@ -177,12 +226,15 @@ export class Board {
     this.drawSquares();
     this.pieces.forEach(({ el }, square) => this.place(el, square));
     this.decorate(this.decoration);
+    this.drawPen();
   }
 
   setPosition(fen) {
     if (fen !== this.fen) {
       this.closePromotion();
       if (this.selected) this.select(null);
+      this.clearPen();
+      if (this.fen) this.onPosition?.(this.fen, fen);
     }
     this.fen = fen;
     const target = new Map();
@@ -250,7 +302,7 @@ export class Board {
     (d.arrows || []).forEach((a) => this.drawArrow(a));
   }
 
-  drawArrow({ from, to, color, width = 1, opacity = 0.85 }) {
+  drawArrow({ from, to, color, width = 1, opacity = 0.85 }, layer = this.arrows) {
     const [x1, y1] = this.xy(from).map((v) => v + 0.5);
     const [x2, y2] = this.xy(to).map((v) => v + 0.5);
     const length = Math.hypot(x2 - x1, y2 - y1);
@@ -260,7 +312,7 @@ export class Board {
     el.setAttribute('transform', `translate(${x1} ${y1}) rotate(${Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI})`);
     el.setAttribute('fill', color);
     el.setAttribute('opacity', opacity);
-    this.arrows.append(el);
+    layer.append(el);
   }
 }
 

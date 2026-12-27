@@ -13,7 +13,9 @@
     <a class="brand" href="./" aria-current="page"><img src="icon.svg" alt="" width="32" height="32">Rookwise</a>
     <a id="nav-play" href="play.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>Play</a>
     <a id="nav-review" href="review.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-5 3 3 5-7"/></svg>Review</a>
+    <a id="nav-games" href="games.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 14v4M8 20h8"/></svg>Games</a>
     <a id="nav-puzzles" href="puzzles.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4.500a2.500 2.500 0 1 1 5 0H18v4.500a2.500 2.500 0 1 1 0 5V21H4z"/></svg>Puzzles</a>
+    <a id="nav-videos" href="videos.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM10 9.500l4.500 2.500-4.500 2.500z"/></svg>Videos</a>
     <a id="nav-openings" href="review.html#openings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.500C10 5 7 4.500 4 5v13c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5c-3-.5-6 0-8 1.500zM12 6.500v13"/></svg>Openings</a>
   </nav>
   <main class="layout home">
@@ -26,26 +28,42 @@
     <section class="panel sections" aria-label="Start">
       <h1 class="sr-only">Rookwise</h1>
       <section class="section">
-        <h2>Play a friend</h2>
-        <p>Pick a time, send the link, and play.</p>
+        <h2>Play</h2>
+        <p>Send a friend a link, or play the computer.</p>
         <div class="quick">
+          <a href="play.html?time=1%2B0">1 min</a>
+          <a href="play.html?time=2%2B1">2 + 1</a>
+          <a href="play.html?time=3%2B0">3 min</a>
+          <a href="play.html?time=3%2B2">3 + 2</a>
+          <a href="play.html?time=5%2B0">5 min</a>
           <a href="play.html?time=5%2B1">5 + 1</a>
           <a href="play.html?time=10%2B0">10 min</a>
           <a href="play.html?time=10%2B5">10 + 5</a>
         </div>
-        <a class="primary" href="play.html">Play</a>
+        <div class="two">
+          <a class="primary" href="play.html">Friend</a>
+          <a class="primary" href="play.html?computer">Computer</a>
+        </div>
       </section>
       <section class="section">
         <h2>Review a game</h2>
-        <p>See which moves went wrong, why, and what to play instead.</p>
+        <p>Find your mistakes and what to play instead.</p>
         <form class="find-row" id="find-form">
           <input class="find" id="find" aria-label="Chess.com game link or username" placeholder="Chess.com link or username" autocomplete="off" autocapitalize="off" spellcheck="false">
           <button class="secondary">Open</button>
         </form>
         <a class="secondary wide" href="review.html">Paste a PGN</a>
       </section>
+      <a class="section row" href="games.html">
+        <span><b>Explore famous games</b><small>World Championships, Magnus, Tal, Vishy and more</small></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l8 7-8 7"/></svg>
+      </a>
       <a class="section row" href="puzzles.html">
         <span><b>Solve puzzles</b><small>Checkmates, forks, pins and more, by level</small></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l8 7-8 7"/></svg>
+      </a>
+      <a class="section row" href="videos.html">
+        <span><b>Watch videos</b><small>Openings, middlegames and endgames</small></span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l8 7-8 7"/></svg>
       </a>
       <a class="section row" href="review.html#openings">
