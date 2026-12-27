@@ -6,7 +6,8 @@ import { Chess } from './vendor/chess.js';
 
 const $ = (id) => document.getElementById(id);
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-const TIMES = [[3, 2, '3 + 2'], [5, 0, '5 min'], [10, 0, '10 min'], [15, 10, '15 + 10'], [30, 0, '30 min'], [0, 0, 'No clock']];
+const FAIR_NOTE = 'For fair play, both players see when someone leaves the page during the game.';
+const TIMES = [[3, 2, '3 + 2'], [5, 0, '5 min'], [5, 1, '5 + 1'], [10, 0, '10 min'], [10, 5, '10 + 5'], [15, 10, '15 + 10'], [30, 0, '30 min'], [0, 0, 'No clock']];
 
 const board = new Board($('board'));
 const gameId = new URLSearchParams(location.search).get('g');
@@ -81,6 +82,7 @@ function form(action, ...children) {
 }
 
 function showLobby() {
+  const wantedTime = new URLSearchParams(location.search).get('time');
   $('view').replaceChildren(form(async (data) => {
     const [minutes, increment] = data.get('time').split('+').map(Number);
     const made = await api('games', { name: data.get('name'), color: data.get('color'), minutes, increment });
@@ -88,9 +90,9 @@ function showLobby() {
     location.search = `?g=${made.id}`;
   },
   nameField(),
-  choices('Time for each player', 'time', TIMES.map(([m, i, label]) => [`${m}+${i}`, label]), '10+0'),
+  choices('Time for each player', 'time', TIMES.map(([m, i, label]) => [`${m}+${i}`, label]), TIMES.some(([m, i]) => `${m}+${i}` === wantedTime) ? wantedTime : '10+0'),
   choices('You play', 'color', [['w', 'White'], ['random', 'Random'], ['b', 'Black']], 'random'),
-  h('button', { class: 'primary split', type: 'submit' }, h('b', {}, 'Play'), h('small', {}, 'Creates a private link to send'))));
+  h('button', { class: 'primary split', type: 'submit' }, h('b', {}, 'Create game link'), h('small', {}, 'Your friend opens it and you play'))));
   $('view').firstChild.append(h('a', { class: 'link credits', href: 'credits.html' }, 'Credits and privacy'));
 }
 
@@ -107,26 +109,35 @@ async function showInvite() {
     if (info.addresses?.length) {
       url = info.addresses[0] + location.pathname + location.search;
       note = 'Your friend needs to be on the same Wi-Fi. The game starts as soon as they open it.';
-    } else note = 'This link works only on this computer for now. Open it in another window to try it out.';
+    } else note = 'This link works only on this computer. To play someone elsewhere, create the game on your online site.';
   }
   if (state?.status !== 'waiting') return;
   const field = h('input', { type: 'text', readOnly: true, value: url, onfocus: (e) => e.target.select() });
   field.setAttribute('aria-label', 'Game link');
-  const copy = h('button', { class: 'secondary accent', type: 'button', onclick: async () => {
+  const copyLink = async (e) => {
+    const button = e.currentTarget;
+    const label = button.textContent;
     try {
       await navigator.clipboard.writeText(url);
     } catch {
       field.select(); // clipboard access needs https, so fall back
       document.execCommand('copy');
     }
-    copy.textContent = 'Copied';
-    setTimeout(() => { copy.textContent = 'Copy link'; }, 2000);
-  } }, 'Copy link');
-  $('view').replaceChildren(h('div', { class: 'lobby' },
+    button.textContent = 'Copied';
+    button.disabled = true;
+    setTimeout(() => { button.textContent = label; button.disabled = false; }, 1500);
+  };
+  // Phones get their own share menu, with the person's chat apps in it.
+  const canShare = navigator.share && matchMedia('(pointer: coarse)').matches;
+  const share = () => navigator.share({ title: 'Chess game', text: `Play me at chess on Rookwise, ${timeLabel(state.time)}.`, url }).catch(() => {}); // closing the menu is fine
+  $('view').replaceChildren(h('div', { class: 'lobby invite' },
     h('h2', {}, 'Send this link to your friend'),
-    h('div', { class: 'link-row' }, field, copy),
+    canShare ? h('button', { class: 'primary', type: 'button', onclick: share }, 'Share link')
+      : h('button', { class: 'primary', type: 'button', onclick: copyLink }, 'Copy link'),
+    h('div', { class: 'link-row' }, field, canShare && h('button', { class: 'secondary', type: 'button', onclick: copyLink }, 'Copy')),
+    h('p', { class: 'waiting', role: 'status' }, 'Waiting for your friend'),
     h('p', {}, note),
-    h('p', {}, `You play ${state.you === 'w' ? 'White' : 'Black'}, ${timeLabel(state.time)}. Keep this page open while you wait.`)));
+    h('p', {}, `You play ${state.you === 'w' ? 'White' : 'Black'}, ${timeLabel(state.time)}. Keep this page open while you wait.`), h('p', {}, FAIR_NOTE)));
 }
 
 function showMessage(title, text) {
@@ -162,6 +173,7 @@ async function openGame() {
   },
   h('h2', {}, `${info.players[host].name} invited you to play`),
   h('p', {}, `You play ${host === 'w' ? 'Black' : 'White'}, ${timeLabel(info.time)}.`),
+  h('p', {}, FAIR_NOTE),
   nameField(),
   mine && h('button', { class: 'link', type: 'button', onclick: rejoin }, 'This is my own game. Go back to waiting.'),
   h('button', { class: 'primary', type: 'submit' }, 'Join game')));
@@ -195,6 +207,7 @@ function update(next) {
     viewing = null;
     if (board.flipped !== (next.you === 'b')) board.flip();
   }
+  if (newRound) reportedAway = null;
   const grew = next.moves.length > moves.length;
   state = next;
   receivedAt = performance.now();
@@ -205,8 +218,24 @@ function update(next) {
   }
   if (grew || newRound) { pending = null; viewing = null; }
   if (next.status !== 'playing') confirmResign = false;
+  if (next.status === 'playing') reportAway();
   if (next.status === 'waiting') { board.setPosition(START); renderPlayers(); showInvite(); } else render();
 }
+
+// Tells the server when this page is left or returned to during a game, for the fair play signs.
+let reportedAway = null;
+function reportAway() {
+  if (state?.status !== 'playing') return;
+  const away = document.hidden || !document.hasFocus();
+  if (away === reportedAway) return;
+  reportedAway = away;
+  fetch(`/api/games/${encodeURIComponent(gameId)}/away`, {
+    method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, away }),
+  }).catch(() => { reportedAway = null; });
+}
+document.addEventListener('visibilitychange', reportAway);
+window.addEventListener('focus', reportAway);
+window.addEventListener('blur', reportAway);
 
 async function act(action, body = {}) {
   error = '';
@@ -271,6 +300,7 @@ function renderPlayers() {
       h('span', { class: `swatch ${color}` }),
       h('span', { class: 'name' }, player?.name || (state ? 'Waiting for your friend' : color === 'w' ? 'White' : 'Black')),
       player && !player.online && state.status !== 'waiting' && h('span', { class: 'offline' }, 'disconnected'),
+      player?.online && player.away && color !== state.you && h('span', { class: 'offline', title: 'They are in another tab, window or app' }, 'left the page'),
       capturedPieces(color, shown(), fen()), clock,
     ].filter(Boolean));
   }
@@ -326,12 +356,30 @@ function resultCard(opponent) {
   return h('div', { class: 'result' },
     h('h2', {}, draw ? 'Draw' : won ? 'You won' : `${opponent.name} won`),
     h('p', {}, `${state.reason}.`),
-    moves.length > 0 && h('button', { class: 'primary', onclick: reviewGame }, 'Review game'),
+    moves.length > 0 && h('button', { class: 'primary', onclick: () => reviewGame() }, 'Review game'),
     h('div', { class: 'actions' },
       h('button', { class: 'secondary', disabled: waiting, onclick: () => act('rematch') },
         waiting ? `Waiting for ${opponent.name}` : state.rematch ? `Accept rematch from ${opponent.name}` : 'Rematch'),
       h('button', { class: 'secondary', onclick: () => { location.href = 'play.html'; } }, 'New game')),
-    error && h('p', { class: 'error' }, error));
+    error && h('p', { class: 'error' }, error),
+    moves.length > 0 && fairPlay());
+}
+
+/** What was noticed about each player during the game. Signs, not proof. */
+function fairPlay() {
+  const describe = ({ turns, away, even }) => {
+    const signs = [
+      away && `left the page on ${away} of ${turns} turns`,
+      even && 'spent almost the same time on every move',
+    ].filter(Boolean);
+    if (signs.length) return signs.join(', and ');
+    return turns < 8 ? 'too few moves to tell' : 'nothing unusual noticed';
+  };
+  return h('div', { class: 'fair-signs' },
+    h('h3', {}, 'Fair play'),
+    ...['w', 'b'].map((c) => h('p', {}, h('b', {}, state.players[c].name), `: ${describe(state.signs[c])}.`)),
+    h('p', { class: 'small' }, 'These are signs, not proof. There can be innocent reasons, such as answering a message.'),
+    h('button', { class: 'secondary accent', onclick: () => reviewGame(true) }, 'Check the moves with the engine'));
 }
 
 function moveList(current) {
@@ -354,7 +402,7 @@ function goTo(ply) {
 }
 const step = (delta) => goTo((viewing ?? moves.length) + delta);
 
-function reviewGame() {
+function reviewGame(fair = false) {
   const clock = (ms) => {
     const s = Math.floor(ms / 1000);
     return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n, i) => (i ? String(n).padStart(2, '0') : n)).join(':');
@@ -370,7 +418,8 @@ function reviewGame() {
   const pgn = `${Object.entries(headers).map(([k, v]) => `[${k} "${v}"]`).join('\n')}\n\n${text} ${state.result}`;
   storage.set(sessionStorage, 'review-pgn', pgn);
   storage.set(sessionStorage, 'review-side', state.you);
-  location.href = './';
+  if (fair) storage.set(sessionStorage, 'review-fair', 'yes');
+  location.href = 'review.html';
 }
 
 // ---------- Events ----------

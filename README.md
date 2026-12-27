@@ -1,6 +1,6 @@
-# Game Review
+# Rookwise
 
-Paste a chess PGN and get a move-by-move review: what went wrong, why, and what to play instead.
+Play a friend by private link, and review games. Open a chess game and get a move-by-move review: what went wrong, why, and what to play instead.
 Reviews run on your machine, no games are uploaded, and nothing needs installing beyond Node.js.
 
     npm start      # then open http://localhost:5178
@@ -22,6 +22,15 @@ the engine's move, explains why it is good or bad, and shows how the engine woul
 a spoken walkthrough. "Explain this line" has the voice talk through every move, and it judges your own move out
 loud when you play one instead of the engine's.
 
+## Games from Chess.com
+
+- Type a username to list that player's finished games, newest first. "Review latest game" checks again for the newest one.
+  Players you look up are remembered in your browser; "Remove player" forgets one.
+- Paste a game link to open that game. Chess.com can't look a game up by link alone, so the site searches the games of
+  your remembered players, then asks for a player's name if it isn't there.
+
+Only finished games are available, and a new one can take a few minutes to appear. Variants can't be reviewed.
+
 ## Openings
 
 "Openings" lets you pick White or Black and play through any opening, or find one by name. On your turn it
@@ -33,7 +42,7 @@ The recommendations are in `public/guide.js`, and `npm test` has the engine chec
 
 ## Playing a friend
 
-Open "Play a friend", choose a time control and send the private link. The first person to open it joins.
+Open "Play", choose a time control and press "Create game link", then share or copy the private link. The first person to open it joins.
 
 - `npm start` keeps the site on this computer only. Two browser windows can play each other.
 - `npm run wifi` also lets devices on the same Wi-Fi open it. Use a network you trust.
@@ -64,12 +73,20 @@ Each visitor may start 20 games per 10 minutes and send 300 game requests per mi
 - `public/tactics.js` finds the facts behind it: hanging pieces, forks, pins, material won in a line.
 - `public/coach.js` builds the spoken "Why is this best?" and "Why is it a blunder?" walkthroughs; `voice.js` reads it aloud with the
   voices installed on your computer.
+- `public/finder.js` finds finished Chess.com games by link or player; `ratings.js` gets ratings and pictures.
 - `public/explore.js` handles your own what-if moves and their live evaluation.
+- `public/index.html` and `home.js` are the home page; `review.html` holds both Game Review and Openings.
 - `public/app.js`, `board.js`, `pieces.js` are the interface.
 
 Labels follow chess.com's categories, based on winning chances lost: under 2% excellent, under 5% good,
 under 10% inaccuracy, under 20% mistake, otherwise blunder. Accuracy uses Lichess's published formula.
 Chess.com's exact formulas are private, so numbers will not match theirs exactly.
+
+## Puzzles
+
+"Puzzles" has a few hundred positions by theme and level, with hints and solutions. Progress stays in the browser. They come
+from the Lichess puzzle collection (CC0). To choose a new set, download `lichess_db_puzzle.csv` from database.lichess.org
+and run `node tools/build-puzzles.mjs lichess_db_puzzle.csv`. `npm test` checks that every puzzle can be solved.
 
 ## Fair play check
 
@@ -82,6 +99,16 @@ rapid games rated about 800 to 2300, taking honest play for granted. Of the 259 
 out as "Worth a closer look" and none as "Very unusual". In simulated games it flagged all 5 players who copied
 every move from an engine, but only 3 of 5 who copied half. Daily games and stronger players were not measured, and
 Chess.com ratings are assumed to run about 200 points below Lichess ones.
+
+## Fair play in live games
+
+While a game with a friend is on, each player sees if the other leaves the page. Afterwards the result shows how many of
+their own turns each player left the page for 3 seconds or more, and whether their thinking time was oddly even
+(`signs.js`). "Check the moves with the engine" then runs the fair play check above on that game.
+
+These are signs, not proof. The browser reports its own absences, so a determined cheat can hide them, and nothing can see
+a second phone. The timing limit is well below anything in about 2,800 player results from public Lichess games, where it
+flagged nobody. The engine never runs during a game, because the player could read its answers.
 
 ## Third-party files (`public/vendor`)
 

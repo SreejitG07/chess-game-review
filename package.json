@@ -2,7 +2,7 @@
   "name": "chess-game-review",
   "version": "1.0.0",
   "private": true,
-  "description": "Review your chess games and play a friend by private link.",
+  "description": "Rookwise: play chess with a friend by private link, and review your games.",
   "scripts": {
     "start": "node server.js",
     "wifi": "WIFI=1 node server.js",

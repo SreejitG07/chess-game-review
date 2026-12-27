@@ -28,7 +28,7 @@ export function readStats(stats) {
 }
 
 /** Reads public Chess.com data. Resolves to null for something that doesn't exist, and throws if it can't be reached. */
-async function read(url, signal) {
+export async function read(url, signal) {
   const limit = AbortSignal.timeout(15000);
   const response = await fetch(url, {
     credentials: 'omit', referrerPolicy: 'no-referrer', signal: signal ? AbortSignal.any([signal, limit]) : limit,
@@ -38,11 +38,19 @@ async function read(url, signal) {
   return response.json();
 }
 
-const player = (name) => `https://api.chess.com/pub/player/${encodeURIComponent(name.toLowerCase())}`;
+export const player = (name) => `https://api.chess.com/pub/player/${encodeURIComponent(name.toLowerCase())}`;
+
+const lastPart = (link = '') => link.split(/[?#]/)[0].split('/').filter(Boolean).pop()?.toLowerCase();
+
+/** Whether a link or ID points to this game. A daily game's page address and the link in its PGN use different IDs. */
+export function sameGame(g, link) {
+  const id = lastPart(link);
+  return Boolean(id) && [lastPart(g.url), g.uuid?.toLowerCase(), lastPart(g.pgn?.match(/\[Link "([^"]*)"\]/)?.[1])].includes(id);
+}
 
 /** PGNs of a player's finished rated games of one kind, newest first, leaving out the game being reviewed. */
 export function pickGames(games, kind, skip) {
-  return games.filter((g) => g.rated && g.rules === 'chess' && g.pgn && (!kind || g.time_class === kind) && g.url !== skip
+  return games.filter((g) => g.rated && g.rules === 'chess' && g.pgn && (!kind || g.time_class === kind) && !sameGame(g, skip)
     && !/\[SetUp "1"\]/.test(g.pgn) && (g.pgn.match(/\d+\.\s/g) || []).length >= 20)
     .sort((a, b) => b.end_time - a.end_time).map((g) => g.pgn);
 }

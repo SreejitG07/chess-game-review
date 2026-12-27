@@ -2,6 +2,7 @@
 // and listen for updates (server-sent events). Games live in memory, so a restart ends them.
 const crypto = require('node:crypto');
 const { createLimiter, visitor } = require('./limits.js');
+const { createSigns, recordMove, setAway, summarize } = require('./signs.js');
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -70,6 +71,7 @@ exports.createGames = async function createGames({ ipHeader, limits = {} } = {})
     Object.assign(g, {
       chess: new Chess(), moves: [], clocks: g.time ? { w: g.time.initial, b: g.time.initial } : null,
       turnSince: null, drawOffer: null, rematch: null, result: null, reason: null, active: Date.now(),
+      signs: { w: createSigns(), b: createSigns() }, turnAt: null,
     });
   }
 
@@ -113,6 +115,7 @@ exports.createGames = async function createGames({ ipHeader, limits = {} } = {})
 
   function startTurn(g) {
     clearTimeout(g.flag);
+    g.turnAt = g.moves.length < 2 ? null : Date.now(); // for fair play signs, so games without a clock count too
     // Clocks start once both sides have made their first move.
     if (!g.clocks || g.moves.length < 2) return;
     g.turnSince = Date.now();
@@ -140,6 +143,7 @@ exports.createGames = async function createGames({ ipHeader, limits = {} } = {})
         g.clocks[color] = Math.max(0, g.clocks[color] - spent) + (g.turnSince ? g.time.increment : 0);
       }
       g.turnSince = null;
+      if (g.turnAt) recordMove(g.signs[color], g.turnAt);
       g.moves.push({ uci: move.lan, san: move.san, clock: g.clocks?.[color] ?? null });
       if (g.drawOffer !== color) g.drawOffer = null; // moving on declines the offer
 
@@ -150,6 +154,11 @@ exports.createGames = async function createGames({ ipHeader, limits = {} } = {})
       else if (chess.isThreefoldRepetition()) end(g, '1/2-1/2', 'The same position came up three times');
       else if (chess.isDrawByFiftyMoves()) end(g, '1/2-1/2', 'Fifty moves without a capture or pawn move');
       else startTurn(g);
+    },
+    /** The player's own browser reports this, so it can be faked. It is only a hint. */
+    away(g, color, { away }) {
+      if (g.status !== 'playing') return;
+      setAway(g.signs[color], away === true, g.chess.turn() === color ? g.turnAt : null);
     },
     resign(g, color) {
       playing(g);
@@ -183,13 +192,14 @@ exports.createGames = async function createGames({ ipHeader, limits = {} } = {})
   function view(g, token) {
     const you = colorOf(g, token);
     const online = (c) => [...g.streams].some((s) => s.token === g.players[c]?.token);
-    const player = (c) => g.players[c] && { name: g.players[c].name, online: online(c) };
+    const player = (c) => g.players[c] && { name: g.players[c].name, online: online(c), away: g.status === 'playing' && g.signs[c].leftAt !== null };
     return {
       id: g.id, round: g.round, you, status: g.status, time: g.time, moves: g.moves,
       players: { w: player('w'), b: player('b') },
       clocks: g.clocks && { w: remaining(g, 'w'), b: remaining(g, 'b') },
       running: g.turnSince ? g.chess.turn() : null,
       drawOffer: g.drawOffer, rematch: g.rematch, result: g.result, reason: g.reason,
+      signs: g.status === 'over' ? { w: summarize(g.signs.w), b: summarize(g.signs.b) } : null,
     };
   }
 

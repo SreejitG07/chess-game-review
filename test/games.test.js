@@ -162,3 +162,20 @@ test('keeps at most four open pages per seat', async () => {
   await g.play('e2e4'); // updates must not reach the page that was closed
   await Promise.all(streams.slice(1).map((s) => s.body.cancel()));
 });
+
+test('shows who left the page live, and the fair play signs only once the game is over', async () => {
+  const g = await newGame({ minutes: 0 });
+  await g.play('e2e4', 'e7e5');
+  assert.equal((await g.act('away', 'guess', { away: true })).status, 403);
+  assert.equal((await g.act('away', g.w, { away: true })).status, 200);
+  let s = await g.state();
+  assert.deepEqual([s.players.w.away, s.players.b.away, s.signs], [true, false, null]);
+  await g.act('away', g.w, { away: false });
+  assert.equal((await g.state()).players.w.away, false);
+  await g.play('g1f3');
+  await g.act('resign', g.b);
+  s = await g.state();
+  assert.deepEqual(s.signs, { w: { turns: 1, away: 0, even: false }, b: { turns: 0, away: 0, even: false } });
+  assert.equal((await g.act('away', g.w, { away: true })).status, 200);
+  assert.equal((await g.state()).players.w.away, false);
+});

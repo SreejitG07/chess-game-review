@@ -47,7 +47,7 @@ if (require.main === module) {
   const wifi = env.WIFI === '1';
   const host = env.HOST || (wifi ? '0.0.0.0' : '127.0.0.1');
   exports.start({ port, host, wifi, ipHeader: env.CLIENT_IP_HEADER }).then((server) => {
-    console.log(`Game Review is running at http://localhost:${port}`);
+    console.log(`Rookwise is running at http://localhost:${port}`);
     if (wifi) lanAddresses(port).forEach((a) => console.log(`On your Wi-Fi: ${a}`));
     for (const signal of ['SIGTERM', 'SIGINT']) {
       process.on(signal, () => { server.close(); server.closeAllConnections(); process.exit(0); });

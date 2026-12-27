@@ -67,3 +67,12 @@ test('only takes profile pictures from Chess.com\'s image server', async () => {
   for (const avatar of [undefined, 'http://images.chesscomfiles.com/a.png', 'https://images.chesscomfiles.com.example/a.png', 'javascript:alert(1)']) assert.equal(pictureUrl({ avatar }), null);
   assert.equal(pictureUrl(null), null);
 });
+
+test('leaves out the reviewed daily game even though its PGN uses another ID', async () => {
+  const { pickGames } = await load();
+  const link = 'https://www.chess.com/game/daily/254dc436-fc7a-11f1-b6c9-58159601000b';
+  const moves = Array.from({ length: 25 }, (_, i) => `${i + 1}. a3 a6`).join(' ');
+  const g = { url: 'https://www.chess.com/game/daily/1096486884', uuid: '254dc436-fc7a-11f1-b6c9-58159601000b', end_time: 1, rated: true, rules: 'chess', time_class: 'daily', pgn: moves };
+  assert.equal(pickGames([g], 'daily', link).length, 0);
+  assert.equal(pickGames([g], 'daily', undefined).length, 1);
+});

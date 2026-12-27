@@ -4,6 +4,7 @@ import { EnginePool } from './engine.js';
 import { buildLesson, buildMistake, buildSequence, speakable } from './coach.js';
 import * as voice from './voice.js';
 import { chesscomPlayers, fetchRatings, recentGames, timeClass } from './ratings.js';
+import { describeGame, findGame, isUsername, latestGame, playerMonths, readLink, reviewable } from './finder.js';
 import { LEVELS, assess, compareGames, evidence } from './fairplay.js';
 import { Explorer } from './explore.js';
 import * as openingGuide from './guide.js';
@@ -45,6 +46,8 @@ let book = {}; // position -> opening name
 let lines = { lines: [], weights: {} }; // how to reach each opening
 let lesson = null; // { steps, index, base, title, paused } during a spoken walkthrough
 let pool = null;
+let cameFrom = null; // the player whose list the reviewed game was picked from
+let finding = null; // stops the Chess.com search in progress
 let fair = null; // { compare: { White, Black } } while the fair play check is open
 
 const badge = (cls) => {
@@ -72,11 +75,15 @@ async function loadFile(file) {
 }
 
 function show(view) {
-  for (const id of ['import', 'progress', 'review']) $(id).hidden = id !== view;
-  $('new-game').hidden = view !== 'review';
-  $('study').hidden = study;
-  $('title').textContent = document.title = study ? 'Openings' : 'Game Review';
-  $('new-game').textContent = study ? 'Review a game' : 'New game';
+  stopFinding();
+  for (const id of ['import', 'player-games', 'progress', 'review']) $(id).hidden = id !== view;
+  $('new-game').hidden = study;
+  $('new-game').textContent = cameFrom ? 'Back to games' : 'New game';
+  for (const [id, on] of [['nav-openings', study], ['nav-review', !study]]) {
+    if (on) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+  }
+  $('title').textContent = study ? 'Openings' : 'Game Review';
+  document.title = `${$('title').textContent} - Rookwise`;
 }
 
 /** Fills in current Chess.com ratings while the review runs. The review never waits for them. */
@@ -108,7 +115,7 @@ function ratingRows() {
   ];
 }
 
-async function start(event) {
+function start(event) {
   event.preventDefault();
   // The browser can refill the box without an input event, so read it again here.
   const picked = $('game-select').value;
@@ -116,13 +123,22 @@ async function start(event) {
   if (picked && games[picked]) $('game-select').value = picked;
   const text = games[games.length > 1 ? Number($('game-select').value) : 0];
   if (!text) { $('error').textContent = 'Paste a PGN first.'; return; }
+  startReview(text);
+}
+
+/** Reviews one game, seen from `side` if given. */
+async function startReview(text, side, from = null) {
+  cameFrom = from;
+  $('error').textContent = '';
   try {
     game = parseGame(text);
   } catch (e) {
+    show('import');
     $('error').textContent = `This PGN could not be read. ${e.message}`;
     return;
   }
   closeFairPlay();
+  if (side && board.flipped !== (side === 'b')) board.flip();
   review = null;
   ply = 0;
   loadRatings(game);
@@ -134,6 +150,7 @@ async function start(event) {
   const pending = jobs.map((j, i) => ({ ...j, i })).filter((j) => !terminalScore(j.fen));
   const update = (n) => {
     $('progress-text').textContent = n ? `Analyzed ${n} of ${pending.length} positions` : 'Starting the engine';
+    $('progress-percent').textContent = `${Math.round((100 * n) / pending.length)}%`;
     $('progress-bar').style.transform = `scaleX(${n / pending.length})`;
   };
   let done = 0;
@@ -164,6 +181,7 @@ async function start(event) {
 
 function reset() {
   setPlaying(false);
+  cameFrom = null;
   closeFairPlay();
   pool?.destroy();
   endLesson();
@@ -175,6 +193,162 @@ function reset() {
   show('import');
   render();
 }
+
+// ---------- Games from Chess.com ----------
+
+const SAVED_PLAYERS = 6;
+const PAGE = 20;
+const savedPlayers = () => {
+  try { return JSON.parse(saved('players') || '[]').filter((n) => typeof n === 'string' && isUsername(n)); } catch { return []; }
+};
+const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+let wanted = null; // a game link still waiting for the name of someone who played in it
+
+function savePlayer(name, keep = true) {
+  const others = savedPlayers().filter((n) => !sameName(n, name));
+  save('players', JSON.stringify(keep ? [name, ...others].slice(0, SAVED_PLAYERS) : others));
+  renderSaved();
+}
+
+function renderSaved() {
+  const names = savedPlayers();
+  $('saved').hidden = !names.length;
+  $('saved').replaceChildren(...names.map((name) => h('button', { type: 'button', title: `${name}'s recent games`, onclick: () => openPlayer(name) }, name)));
+}
+
+function stopFinding() {
+  finding?.abort();
+  finding = null;
+  $('find-status').textContent = '';
+}
+
+/** Starts a search that replaces any other. Returns its signal. */
+function beginFinding() {
+  stopFinding();
+  finding = new AbortController();
+  return finding.signal;
+}
+
+const findProblem = (e, name) => (e.missing ? `Chess.com has no player called ${name}.` : 'Chess.com could not be reached. Try again in a moment.');
+
+function findOnChesscom(event) {
+  event.preventDefault();
+  const text = $('find').value.trim();
+  const link = readLink(text);
+  stopFinding();
+  if (link) { wanted = { ...link, text }; openLink(wanted, [link.name, ...savedPlayers()]); }
+  else if (!isUsername(text)) $('find-status').textContent = text ? 'That is not a Chess.com game link or username.' : 'Enter a Chess.com game link or username first.';
+  else if (wanted) openLink(wanted, [text], true);
+  else openPlayer(text);
+}
+
+/** Looks for a linked game among these players' games, and asks for another name if it isn't there. */
+async function openLink(link, candidates, typed = false) {
+  const names = candidates.filter((n, i, all) => n && all.findIndex((x) => x && sameName(x, n)) === i);
+  const ask = (reason) => {
+    $('find-status').textContent = `${reason}Enter the username of either player to find it.`;
+    $('find').value = '';
+    $('find').placeholder = "Either player's username";
+    $('find').focus();
+  };
+  if (!names.length) { ask(''); return; }
+  const signal = beginFinding();
+  const status = (n) => $('find-status').replaceChildren(
+    n ? `Searching ${names.join(', ')}: ${n} ${n === 1 ? 'month' : 'months'} checked` : `Searching the games of ${names.join(', ')}`,
+    h('button', { type: 'button', class: 'link', onclick: () => { stopFinding(); clearWanted(); } }, 'Stop'));
+  status(0);
+  try {
+    const { game: found, name, missing } = await findGame(link, names, { signal, onProgress: (n) => { if (!signal.aborted) status(n); } });
+    if (signal.aborted) return;
+    if (!found) {
+      if (missing.length === names.length) ask(`Chess.com has no player called ${missing.join(' or ')}. `);
+      else ask(`That game isn't in the finished games of ${names.join(' or ')}. If it has just ended, try again in a few minutes. `);
+      return;
+    }
+    if (typed) savePlayer(name);
+    clearWanted();
+    if (!reviewable(found)) { $('find-status').textContent = 'That game can\'t be reviewed. It is a chess variant, or has no moves.'; return; }
+    const { pgn, side } = describeGame(found, name);
+    startReview(pgn, side);
+  } catch (e) {
+    if (!signal.aborted) $('find-status').textContent = findProblem(e, names[0]);
+  }
+}
+
+function clearWanted() {
+  wanted = null;
+  $('find').value = '';
+  $('find').placeholder = 'Game link or username';
+}
+
+const dayOf = (date) => date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(date.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+
+/** A player's recent games, with a button that reviews the newest one. */
+async function openPlayer(name) {
+  clearWanted();
+  show('player-games');
+  const signal = beginFinding();
+  const months = playerMonths(name, signal);
+  const list = h('ol', { class: 'games' });
+  const note = h('p', { role: 'status' }, 'Loading games');
+  const more = h('button', { class: 'secondary', hidden: true, onclick: () => fill() }, 'Show older games');
+  const latest = h('button', { class: 'primary', disabled: true, onclick: () => reviewLatest() }, 'Review latest game');
+  const say = (text, error = false) => { note.textContent = text; note.className = error ? 'error' : ''; note.hidden = !text; };
+  $('player-games').replaceChildren(
+    h('h2', {}, name), latest, note, list, more,
+    h('div', { class: 'actions' },
+      h('button', { class: 'secondary', onclick: () => openPlayer(name) }, 'Check for new games'),
+      h('button', { class: 'secondary', onclick: () => { savePlayer(name, false); show('import'); } }, 'Remove player')));
+
+  let waiting = []; // loaded but not listed yet
+  let ended = false;
+  async function fill() {
+    more.disabled = true;
+    say('Loading games');
+    try {
+      while (waiting.length < PAGE && !ended) {
+        const { value, done } = await months.next();
+        if (done) ended = true;
+        else waiting.push(...value.filter(reviewable));
+      }
+      if (signal.aborted) return;
+      list.append(...waiting.splice(0, PAGE).map((g) => gameRow(describeGame(g, name), name)));
+      say(list.children.length ? '' : 'No finished games to review yet.');
+      latest.disabled = !list.children.length;
+      more.hidden = ended && !waiting.length;
+      savePlayer(name);
+    } catch (e) {
+      if (signal.aborted) return;
+      ended = true; // a search that failed can't be continued
+      more.hidden = true;
+      say(findProblem(e, name), true);
+      if (e.missing) savePlayer(name, false);
+    }
+    more.disabled = false;
+  }
+
+  // Asks Chess.com again, since a game may have ended while the list was open.
+  async function reviewLatest() {
+    latest.disabled = true;
+    say('Getting the latest game');
+    try {
+      const found = await latestGame(name, signal);
+      if (signal.aborted) return;
+      if (found) { startReview(found.pgn, found.side, name); return; }
+      say('No finished games to review yet.');
+    } catch (e) {
+      if (!signal.aborted) say(findProblem(e, name), true);
+    }
+    latest.disabled = false;
+  }
+  fill();
+}
+
+const gameRow = (g, name) => h('li', {}, h('button', { class: 'pick', onclick: () => startReview(g.pgn, g.side, name) },
+  h('span', { class: `swatch ${g.side}`, title: g.side === 'w' ? 'Played White' : 'Played Black' }),
+  h('b', {}, g.opponent, ' ', h('small', {}, `(${g.rating})`)),
+  h('em', { class: g.result }, g.result),
+  h('span', {}, `${RATING_KINDS[g.kind] || 'Chess'}, ${dayOf(g.ended)}, played ${g.side === 'w' ? 'White' : 'Black'}`)));
 
 // ---------- Openings ----------
 
@@ -328,9 +502,9 @@ function render() {
 
 // Best move first: dark and bold, then lighter and thinner.
 const RANKS = [
-  { color: '#1d1470', width: 1.15, opacity: 0.94 },
-  { color: '#7c3aed', width: 0.8, opacity: 0.8 },
-  { color: '#7c3aed', width: 0.6, opacity: 0.5 },
+  { color: '#4a3db0', width: 1.15, opacity: 0.94 },
+  { color: '#9a78f2', width: 0.8, opacity: 0.8 },
+  { color: '#9a78f2', width: 0.6, opacity: 0.5 },
 ];
 
 /** The engine's candidate moves for the position on the board. */
@@ -361,7 +535,7 @@ function suggestionRow(label) {
 /** The reply that punishes a bad move, as an arrow. */
 function refutation(reviewed) {
   const reply = reviewed && isError(reviewed.cls) && reviewed.reply.moves[0];
-  return reply ? [{ from: reply.from, to: reply.to, color: '#ff5a4a' }] : [];
+  return reply ? [{ from: reply.from, to: reply.to, color: '#ff7d74' }] : [];
 }
 
 function renderEval(score = { cp: 0 }) {
@@ -982,6 +1156,7 @@ function goTo(n) {
   showBest = false;
   ply = Math.max(0, Math.min(game.moves.length, n));
   render();
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('feedback').animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
 }
 
 function step(delta) {
@@ -1054,6 +1229,7 @@ window.addEventListener('pagehide', voice.stop);
 // ---------- Events ----------
 
 $('import').addEventListener('submit', start);
+$('finder').addEventListener('submit', findOnChesscom);
 $('pgn').addEventListener('input', readGames);
 $('file').addEventListener('change', (e) => { loadFile(e.target.files[0]); e.target.value = ''; });
 $('sample').addEventListener('click', () => { $('pgn').value = SAMPLE; readGames(); });
@@ -1066,8 +1242,15 @@ $('import').addEventListener('drop', (e) => {
   loadFile(e.dataTransfer.files[0]);
 });
 $('cancel').addEventListener('click', reset);
-$('new-game').addEventListener('click', reset);
-$('study').addEventListener('click', studyOpenings);
+$('new-game').addEventListener('click', () => { const name = cameFrom; reset(); if (name) openPlayer(name); });
+// Following this link would reload the page and lose the review.
+$('nav-review').addEventListener('click', (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  if (study) history.pushState(null, '', 'review.html');
+  if (study || !$('player-games').hidden) reset();
+});
+window.addEventListener('hashchange', () => { if (location.hash === '#openings') studyOpenings(); else if (study) reset(); });
 $('guide').addEventListener('click', openGuide);
 $('first').addEventListener('click', () => goTo(0));
 $('prev').addEventListener('click', () => step(-1));
@@ -1100,14 +1283,24 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === ' ' && !e.target.matches('button')) { e.preventDefault(); if (lesson) toggleLesson(); else if (!$('next').disabled || timer) setPlaying(!timer); }
 });
 
+renderSaved();
 render();
 
 // A finished live game hands its PGN over to be reviewed right away.
 if (location.hash === '#openings') studyOpenings();
 const handedOver = sessionStorage.getItem('review-pgn');
 if (handedOver) {
+  const fairFirst = sessionStorage.getItem('review-fair');
   sessionStorage.removeItem('review-pgn');
-  if (sessionStorage.getItem('review-side') === 'b') board.flip();
+  sessionStorage.removeItem('review-fair');
   $('pgn').value = handedOver;
-  $('import').requestSubmit();
+  startReview(handedOver, sessionStorage.getItem('review-side') || 'w').then(() => { if (fairFirst && review && !ply) openFairPlay(); });
+}
+
+// So does the search box on the home page.
+const toFind = sessionStorage.getItem('review-find');
+if (toFind) {
+  sessionStorage.removeItem('review-find');
+  $('find').value = toFind;
+  $('finder').requestSubmit();
 }
