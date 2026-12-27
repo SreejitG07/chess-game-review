@@ -14,13 +14,43 @@ export class Explorer {
     this.error = null;
   }
 
-  /** Branches off after `base` game moves, optionally with some moves already on the board. */
-  open(base, moves = []) {
+  /**
+   * Branches off after `base` game moves, optionally with some moves already on the board.
+   * With `planned`, `moves` is a line the engine suggested from move `from` on, and the user's own moves are compared with it.
+   */
+  open(base, moves = [], { index = moves.length, planned = false, from = 0 } = {}) {
+    // Moves shared with the line already open keep their scores.
+    const known = this.active && this.base === base ? this.nodes : [];
+    let same = true;
     this.active = true;
     this.base = base;
-    this.nodes = moves.map((m) => ({ move: shapeMove(m) }));
-    this.index = moves.length;
+    this.nodes = moves.map((m, i) => {
+      const move = shapeMove(m);
+      same &&= known[i]?.move.uci === move.uci;
+      return same ? known[i] : { move };
+    });
+    this.plan = planned ? this.nodes.map((n) => n.move) : null;
+    this.planFrom = from;
+    this.index = index;
     this.evaluate();
+  }
+
+  /** Where the line on show leaves the engine's suggestion, or -1 while it still follows it. */
+  get departure() {
+    return this.plan ? this.nodes.slice(0, this.index).findIndex((n, i) => n.move.uci !== this.plan[i]?.uci) : -1;
+  }
+
+  /** Puts the engine's line back, at the point where the user left it. */
+  resumePlan() {
+    this.open(this.base, this.plan, { index: Math.max(0, this.departure), planned: true, from: this.planFrom });
+  }
+
+  scoreAt(index) { return index ? this.nodes[index - 1].score : this.review.scores[this.base]; }
+
+  /** The score of `uci` from position `index`, if the engine looked at that move. */
+  scoreOf(index, uci) {
+    const line = this.linesAt(index)?.find((l) => l.pv[0] === uci);
+    return line ? toWhite(line, this.nodes[index].move.color) : null;
   }
 
   close() {

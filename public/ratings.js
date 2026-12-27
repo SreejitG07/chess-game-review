@@ -1,4 +1,4 @@
-// Current Chess.com ratings for the two players, from Chess.com's public player data.
+// Current Chess.com ratings, pictures and recent games for the two players, from Chess.com's public player data.
 const CLASSES = ['rapid', 'blitz', 'bullet', 'daily'];
 
 /** Chess.com usernames in a game's headers. Empty unless the game was played there, so names never match strangers. */
@@ -27,19 +27,52 @@ export function readStats(stats) {
   return out;
 }
 
+/** Reads public Chess.com data. Resolves to null for something that doesn't exist, and throws if it can't be reached. */
+async function read(url, signal) {
+  const limit = AbortSignal.timeout(15000);
+  const response = await fetch(url, {
+    credentials: 'omit', referrerPolicy: 'no-referrer', signal: signal ? AbortSignal.any([signal, limit]) : limit,
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Chess.com answered ${response.status}`);
+  return response.json();
+}
+
+const player = (name) => `https://api.chess.com/pub/player/${encodeURIComponent(name.toLowerCase())}`;
+
+/** PGNs of a player's finished rated games of one kind, newest first, leaving out the game being reviewed. */
+export function pickGames(games, kind, skip) {
+  return games.filter((g) => g.rated && g.rules === 'chess' && g.pgn && (!kind || g.time_class === kind) && g.url !== skip
+    && !/\[SetUp "1"\]/.test(g.pgn) && (g.pgn.match(/\d+\.\s/g) || []).length >= 20)
+    .sort((a, b) => b.end_time - a.end_time).map((g) => g.pgn);
+}
+
+/** Up to `count` recent games, looking back through the last six months they played in. */
+export async function recentGames(name, { kind, skip, count, signal }) {
+  const months = (await read(`${player(name)}/games/archives`, signal))?.archives || [];
+  const found = [];
+  for (const url of months.slice(-6).reverse()) {
+    if (!url.startsWith('https://api.chess.com/pub/player/')) continue;
+    found.push(...pickGames((await read(url, signal))?.games || [], kind, skip));
+    if (found.length >= count) break;
+  }
+  return found.slice(0, count);
+}
+
 const seen = new Map();
 
-/** Resolves to { ratings } or { error }. Never rejects. */
+/** A profile picture's address, only if it is on Chess.com's own image server. */
+export const pictureUrl = (profile) => (/^https:\/\/images\.chesscomfiles\.com\//.test(profile?.avatar || '') ? profile.avatar : null);
+
+/** Resolves to { ratings, picture } or { error }. Never rejects. */
 async function lookUp(name) {
   const key = name.toLowerCase();
   if (seen.has(key)) return seen.get(key);
   try {
-    const response = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(key)}/stats`, {
-      credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000),
-    });
-    if (response.status === 404) return { error: 'missing' };
-    if (!response.ok) return { error: 'offline' };
-    const found = { ratings: readStats(await response.json()) };
+    const stats = await read(`${player(name)}/stats`);
+    if (!stats) return { error: 'missing' };
+    const profile = await read(player(name)).catch(() => null); // ratings still count without a picture
+    const found = { ratings: readStats(stats), picture: pictureUrl(profile) };
     seen.set(key, found);
     return found;
   } catch {

@@ -17,6 +17,11 @@ move would have changed the position. "Show best move" reveals what the engine w
 Suggested moves appear as arrows: dark and bold for the best move, lighter and thinner for up to two others
 that are nearly as good.
 
+Press a move in any engine line to follow it. At any point, play your own move instead: the site compares it with
+the engine's move, explains why it is good or bad, and shows how the engine would carry on. This also works during
+a spoken walkthrough. "Explain this line" has the voice talk through every move, and it judges your own move out
+loud when you play one instead of the engine's.
+
 ## Openings
 
 "Openings" lets you pick White or Black and play through any opening, or find one by name. On your turn it
@@ -66,6 +71,18 @@ Labels follow chess.com's categories, based on winning chances lost: under 2% ex
 under 10% inaccuracy, under 20% mistake, otherwise blunder. Accuracy uses Lichess's published formula.
 Chess.com's exact formulas are private, so numbers will not match theirs exactly.
 
+## Fair play check
+
+"Fair play check" in the review summary shows both players' accuracy and how engine-like their moves were. It
+counts only moves with a real choice: no opening theory, forced moves, simple captures or decided positions. For
+Chess.com games it can also compare this game with up to 10 of a player's recent rated games of the same kind.
+
+It can't prove cheating. The typical values in `public/fairplay.js` were fitted to 153 public Lichess blitz and
+rapid games rated about 800 to 2300, taking honest play for granted. Of the 259 results with enough moves, 5 came
+out as "Worth a closer look" and none as "Very unusual". In simulated games it flagged all 5 players who copied
+every move from an engine, but only 3 of 5 who copied half. Daily games and stronger players were not measured, and
+Chess.com ratings are assumed to run about 200 points below Lichess ones.
+
 ## Third-party files (`public/vendor`)
 
 Stockfish.js (GPL-3.0), chess.js (BSD-2-Clause), Outfit and League Gothic (OFL-1.1), chess pieces by
@@ -75,5 +92,5 @@ source links, so keep it, and update it if you replace any of these files.
 
 ## Chess.com ratings
 
-For games exported from Chess.com, the browser looks up both players' current ratings in Chess.com's public
-player data. The server isn't involved: Chess.com refuses automated requests. Other games show no ratings.
+For games exported from Chess.com, the browser looks up both players' current ratings and profile pictures in
+Chess.com's public player data. The server isn't involved: Chess.com refuses automated requests. Other games show no ratings.

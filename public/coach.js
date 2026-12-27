@@ -17,9 +17,10 @@ const standing = (score) => (score.mate === undefined
  * @param score   its score from White's side
  * @param prev    the move played just before, if any
  * @param instead what was actually played: { move, reply, score, loss }
+ * @param rival   set when explaining the user's own good move: the engine's choice, { san, score }
  * @returns [{ text, line, arrows, marks, score }] where `line` is the moves made since `fen`
  */
-export function buildLesson({ fen, lines, score, prev, instead }) {
+export function buildLesson({ fen, lines, score, prev, instead, rival, verdict: rating }) {
   const { ucis, moves: raw } = readLine(fen, lines[0].pv);
   const moves = raw.map(shapeMove);
   const [best] = moves;
@@ -28,7 +29,7 @@ export function buildLesson({ fen, lines, score, prev, instead }) {
   const steps = [];
   const add = (text, line, arrows = [], marks = [], at = score) => steps.push({ text, line, arrows, marks, score: at });
 
-  add(`The best move for ${me} is ${best.san}.`, [], [arrow(best.from, best.to, 'move')]);
+  add(rating ? `${best.san} ${rating}.` : `The best move for ${me} is ${best.san}.`, [], [arrow(best.from, best.to, 'move')]);
 
   const reasons = achievementDetails(fen, ucis[0], { prev, line: ucis, score });
   const isPath = ([from, to]) => from === best.from && to === best.to;
@@ -59,6 +60,12 @@ export function buildLesson({ fen, lines, score, prev, instead }) {
       does.flatMap((d) => d.marks));
   });
 
+  if (rival) {
+    const gap = winChance(rival.score, best.color) - winChance(score, best.color);
+    add(gap < 2 ? `The engine slightly prefers ${rival.san}, but there is almost nothing between them.`
+      : `The engine prefers ${rival.san}, which is ${gap < 5 ? 'a little' : 'somewhat'} stronger. After that, ${standing(rival.score)}.`,
+    [], [arrow(rival.from, rival.to, 'attack')], [], rival.score);
+  }
   const second = lines[1] && readLine(fen, lines[1].pv).moves[0];
   if (instead && instead.loss >= 5) {
     const reply = instead.reply.moves[0];
@@ -78,7 +85,7 @@ export function buildLesson({ fen, lines, score, prev, instead }) {
   const swing = score.mate === undefined ? materialSwing(fen, ucis, best.color) : { net: 0 };
   const gain = swing.net > 0 && !reasons.some((r) => r.text.includes('in the line that follows'))
     ? ` In the engine's main line, ${me} wins ${swing.text}.` : '';
-  const behind = winChance(score, best.color) < 44 ? ` That is the most ${me} can get here.` : '';
+  const behind = !rating && winChance(score, best.color) < 44 ? ` That is the most ${me} can get here.` : '';
   add(`So with ${best.san}, ${standing(score)}.${gain}${behind}`, [best], [arrow(best.from, best.to, 'move')]);
   return steps;
 }
@@ -87,8 +94,9 @@ export function buildLesson({ fen, lines, score, prev, instead }) {
  * Why a bad move is bad, without giving away what should have been played.
  * @param m      a reviewed move, as returned by reviewGame
  * @param before the score before it, from White's side
+ * @param rival  the engine's move, { san, from, to, score }, when the user has already seen it
  */
-export function buildMistake(m, before) {
+export function buildMistake(m, before, rival) {
   const them = SIDE[other(m.color)];
   const replies = m.reply.moves.map(shapeMove);
   const [reply] = replies;
@@ -116,6 +124,41 @@ export function buildMistake(m, before) {
   });
 
   add([m.cost, m.change].filter(Boolean).join(' '), [m], punish, [m.to]);
+  if (rival) add(`The engine's ${rival.san} was better. After it, ${standing(rival.score)}.`, [], [arrow(rival.from, rival.to, 'move')], [], rival.score);
+  return steps;
+}
+
+/**
+ * Talks through a line the engine suggests, one move at a time.
+ * @param fen   where the line starts
+ * @param moves the moves in it
+ * @param score the score at the start, from White's side
+ * @param prev  the move played just before, if any
+ */
+export function buildSequence({ fen, moves: raw, score, prev }) {
+  const moves = raw.map(shapeMove);
+  const ucis = moves.map((m) => m.uci);
+  const me = moves[0].color;
+  const steps = [];
+  const add = (text, line, arrows = [], marks = []) => steps.push({ text, line, arrows, marks, score });
+
+  add(`Here is how the engine sees the game going, starting with ${SIDE[me]}. Right now, ${standing(score)}.`, []);
+  moves.forEach((m, i) => {
+    const mine = m.color === me;
+    const does = achievementDetails(m.before, m.uci, { prev: i ? moves[i - 1] : prev, line: ucis.slice(i) });
+    const opener = i === 0 ? `${SIDE[m.color]} starts with` : mine ? `Then ${SIDE[m.color]} plays` : `${SIDE[m.color]} answers with`;
+    const outcome = m.san.endsWith('#') ? ', and that is checkmate'
+      : m.san.startsWith('O-O') ? ', and the king is safer'
+        : does.length ? `, which ${list(does.map((d) => d.text))}` : ', which prepares what comes next';
+    add(`${opener} ${m.san}${outcome}.`, moves.slice(0, i + 1),
+      [arrow(m.from, m.to, mine ? 'move' : 'enemy'),
+        ...does.flatMap((d) => d.arrows).filter(([from]) => from !== m.from).map((a) => arrow(...a, 'attack'))],
+      does.flatMap((d) => d.marks));
+  });
+  if (moves.at(-1).san.endsWith('#')) return steps;
+  const gains = [me, other(me)].map((c) => [c, materialSwing(fen, ucis, c)]).find(([, swing]) => swing.net > 0);
+  add(`${gains ? `Over the whole line, ${SIDE[gains[0]]} wins ${gains[1].text}.` : 'Over the whole line, neither side wins any material.'} With best play, ${standing(score)}.`,
+    moves);
   return steps;
 }
 

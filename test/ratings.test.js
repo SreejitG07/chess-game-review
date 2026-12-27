@@ -35,3 +35,35 @@ test('reads ratings and copes with missing or failed ones', async (t) => {
   assert.deepEqual(await fetchRatings({ White: 'Gone', Black: 'b1', Site: 'Chess.com' }), { White: { error: 'missing' }, Black: { error: 'offline' } });
   assert.deepEqual(urls, ['https://api.chess.com/pub/player/gone/stats', 'https://api.chess.com/pub/player/b1/stats']);
 });
+
+test('finds recent rated games of the same kind, without the one under review', async (t) => {
+  const { recentGames } = await load();
+  const pgn = Array.from({ length: 25 }, (_, i) => `${i + 1}. a3 a6`).join(' ');
+  const g = (n, extra = {}) => ({ url: `u${n}`, end_time: n, rated: true, rules: 'chess', time_class: 'blitz', pgn: `${n}|${pgn}`, ...extra });
+  const base = 'https://api.chess.com/pub/player/abc/games';
+  const months = {
+    [`${base}/2026/11`]: [g(1), g(2)],
+    [`${base}/2026/12`]: [g(3), g(4), g(5, { rated: false }), g(6, { rules: 'chess960' }), g(7, { time_class: 'rapid' }), g(8, { pgn: '1. e4' })],
+  };
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    urls.push(url);
+    if (url.includes('/nobody/')) return { status: 404, ok: false };
+    if (url.includes('/down/')) return { status: 500, ok: false };
+    return { status: 200, ok: true, json: async () => (url.endsWith('archives') ? { archives: ['https://elsewhere.example/x', ...Object.keys(months)] } : { games: months[url] }) };
+  });
+  const ids = (list) => list.map((p) => p.split('|')[0]);
+  assert.deepEqual(ids(await recentGames('ABC', { kind: 'blitz', skip: 'u3', count: 10 })), ['4', '2', '1']);
+  assert.ok(urls.every((u) => u.startsWith('https://api.chess.com/')));
+  assert.deepEqual(ids(await recentGames('abc', { kind: 'blitz', count: 1 })), ['4']);
+  assert.deepEqual(await recentGames('nobody', { kind: 'blitz', count: 5 }), []);
+  await assert.rejects(recentGames('down', { kind: 'blitz', count: 5 }));
+});
+
+test('only takes profile pictures from Chess.com\'s image server', async () => {
+  const { pictureUrl } = await load();
+  const good = 'https://images.chesscomfiles.com/uploads/v1/user/1.png';
+  assert.equal(pictureUrl({ avatar: good }), good);
+  for (const avatar of [undefined, 'http://images.chesscomfiles.com/a.png', 'https://images.chesscomfiles.com.example/a.png', 'javascript:alert(1)']) assert.equal(pictureUrl({ avatar }), null);
+  assert.equal(pictureUrl(null), null);
+});
