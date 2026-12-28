@@ -90,6 +90,17 @@ Chess.com's exact formulas are private, so numbers will not match theirs exactly
 from the Lichess puzzle collection (CC0). To choose a new set, download `lichess_db_puzzle.csv` from database.lichess.org
 and run `node tools/build-puzzles.mjs lichess_db_puzzle.csv`. `npm test` checks that every puzzle can be solved.
 
+## Sharing a review
+
+"Share" on a reviewed game offers a link or the PGN. The link holds the whole game after the `#` (`public/share.js`), so nothing
+is stored, it never expires, and the server does not see it. Clock times and comments are left out to keep it short; the PGN has
+them. Games from the library use their own short address.
+
+## Game history
+
+The Play page has two lists of finished games, one against the computer and one with friends. They are kept in the browser that
+played them (`public/history.js`, the last 100 of each), so another device or browser has its own lists.
+
 ## Playing the computer
 
 "Play the computer" has levels from 400 to 2000 in steps of 50, with or without a clock, and you can take moves back. The

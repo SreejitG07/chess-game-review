@@ -3,10 +3,11 @@ import { Board } from './board.js';
 import { shapeMove } from './review.js';
 import { addSounds, play as playSound } from './sound.js';
 import { ComputerGame, RATINGS } from './computer.js';
+import { clearGames, describePast, keepGame, pastGames, tally } from './history.js';
 import { CoachPanel } from './coach-panel.js';
 import { MoveRater } from './engine.js';
 import { PRACTICE, practiceFor } from './practice.js';
-import { capturedPieces, h, icon, notation } from './ui.js';
+import { capturedPieces, copyButton, h, hasShareMenu, icon, notation } from './ui.js';
 import { Chess } from './vendor/chess.js';
 
 const $ = (id) => document.getElementById(id);
@@ -107,6 +108,46 @@ function opponents(current) {
   return nav;
 }
 
+const KINDS = {
+  friend: { address: 'play.html', heading: 'Your games with friends', none: 'No games with friends yet. Finished games are listed here.' },
+  computer: { address: 'play.html?computer', heading: 'Your games against the computer', none: 'No games against the computer yet. Finished games are listed here.' },
+};
+const historyAddress = (kind) => `${KINDS[kind].address}${kind === 'friend' ? '?' : '&'}history`;
+
+/** Start a game, or look at the finished ones. Each kind of opponent has its own history. */
+function pages(kind, current) {
+  const link = (key, href, label) => {
+    const a = h('a', { href }, label);
+    if (key === current) a.setAttribute('aria-current', 'page');
+    return a;
+  };
+  const nav = h('nav', { class: 'switch' }, link('new', KINDS[kind].address, 'New game'), link('history', historyAddress(kind), 'Game history'));
+  nav.setAttribute('aria-label', 'New game or history');
+  return nav;
+}
+
+function showHistory(kind, clearing = false) {
+  const games = pastGames(kind);
+  const day = (at) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const row = (g) => h('li', {}, h('button', { class: 'pick', onclick: () => openReview(g.pgn, g.side) },
+    h('span', { class: `swatch ${g.side}`, title: g.side === 'w' ? 'Played White' : 'Played Black' }),
+    h('b', {}, g.opponent),
+    h('em', { class: g.outcome }, g.outcome),
+    h('span', {}, [g.reason, `${g.moves} ${g.moves === 1 ? 'move' : 'moves'}`, day(g.ended), g.opening].filter(Boolean).join(', '))));
+  document.title = `${KINDS[kind].heading} - Rookwise`;
+  $('view').replaceChildren(h('div', { class: 'lobby history' },
+    opponents(kind),
+    pages(kind, 'history'),
+    h('h2', {}, KINDS[kind].heading),
+    h('p', {}, games.length ? `${tally(games)}. Pick one to review it.` : KINDS[kind].none),
+    games.length > 0 && h('ul', { class: 'games' }, ...games.map(row)),
+    games.length > 0 && h('p', { class: 'small' }, 'Kept only in this browser, up to 100 games.'),
+    games.length > 0 && h('div', { class: 'actions' }, ...(clearing ? [
+      h('button', { class: 'secondary danger', type: 'button', onclick: () => { clearGames(kind); showHistory(kind); } }, `Delete ${games.length === 1 ? 'this game' : `all ${games.length} games`}`),
+      h('button', { class: 'secondary', type: 'button', onclick: () => showHistory(kind) }, 'Keep them'),
+    ] : [h('button', { class: 'secondary', type: 'button', onclick: () => showHistory(kind, true) }, 'Clear history')]))));
+}
+
 /** The usual name for a game this long, which is also its icon. */
 const pace = (minutes) => (!minutes ? 'noclock' : minutes < 3 ? 'bullet' : minutes < 10 ? 'blitz' : minutes < 30 ? 'rapid' : 'classical');
 
@@ -182,6 +223,7 @@ function showComputerLobby() {
     startComputer({ name: myName(), color, rating, minutes, increment, opening });
   },
   opponents('computer'),
+  pages('computer', 'new'),
   levelPicker(),
   openingPicker(),
   timeChoices('0+0'),
@@ -226,6 +268,7 @@ function showLobby() {
     location.search = `?g=${made.id}`;
   },
   opponents('friend'),
+  pages('friend', 'new'),
   nameField(),
   timeChoices('10+0'),
   colorChoices(),
@@ -251,27 +294,13 @@ async function showInvite() {
   if (state?.status !== 'waiting') return;
   const field = h('input', { type: 'text', readOnly: true, value: url, onfocus: (e) => e.target.select() });
   field.setAttribute('aria-label', 'Game link');
-  const copyLink = async (e) => {
-    const button = e.currentTarget;
-    const label = button.textContent;
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      field.select(); // clipboard access needs https, so fall back
-      document.execCommand('copy');
-    }
-    button.textContent = 'Copied';
-    button.disabled = true;
-    setTimeout(() => { button.textContent = label; button.disabled = false; }, 1500);
-  };
-  // Phones get their own share menu, with the person's chat apps in it.
-  const canShare = navigator.share && matchMedia('(pointer: coarse)').matches;
+  const canShare = hasShareMenu();
   const share = () => navigator.share({ title: 'Chess game', text: `Play me at chess on Rookwise, ${timeLabel(state.time)}.`, url }).catch(() => {}); // closing the menu is fine
   $('view').replaceChildren(h('div', { class: 'lobby invite' },
     h('h2', {}, 'Send this link to your friend'),
     canShare ? h('button', { class: 'primary', type: 'button', onclick: share }, 'Share link')
-      : h('button', { class: 'primary', type: 'button', onclick: copyLink }, 'Copy link'),
-    h('div', { class: 'link-row' }, field, canShare && h('button', { class: 'secondary', type: 'button', onclick: copyLink }, 'Copy')),
+      : copyButton('Copy link', field, 'primary'),
+    h('div', { class: 'link-row' }, field, canShare && copyButton('Copy', field)),
     h('p', { class: 'waiting', role: 'status' }, 'Waiting for your friend'),
     h('p', {}, note),
     h('p', {}, `You play ${state.you === 'w' ? 'White' : 'Black'}, ${timeLabel(state.time)}. Keep this page open while you wait.`), h('p', {}, FAIR_NOTE)));
@@ -362,6 +391,11 @@ function update(next) {
   if (grew || newRound) { pending = null; viewing = null; }
   if (next.status !== 'playing') confirmResign = false;
   if (next.status === 'playing') reportAway();
+  if (next.status === 'over' && next.moves.length) {
+    const kind = gameId ? 'friend' : 'computer';
+    const id = `${gameId || next.id}:${next.round}`;
+    keepGame(kind, describePast({ id, state: next, pgn: gamePgn(), ended: Date.now() }));
+  }
   if (next.status === 'waiting') { board.setPosition(START); renderPlayers(); showInvite(); } else render();
   if (ended) playSound('end');
 }
@@ -512,6 +546,7 @@ function resultCard(opponent) {
       h('button', { class: 'secondary', disabled: waiting, onclick: () => act('rematch') }, !waiting && icon('rematch'),
         waiting ? `Waiting for ${opponent.name}` : state.rematch ? `Accept rematch from ${opponent.name}` : 'Rematch'),
       h('button', { class: 'secondary', onclick: newGame }, icon('play'), 'New game')),
+    h('a', { class: 'link', href: historyAddress(computer ? 'computer' : 'friend') }, 'Game history'),
     error && h('p', { class: 'error' }, error),
     state.signs && moves.length > 0 && fairPlay());
 }
@@ -554,24 +589,33 @@ function goTo(ply) {
 }
 const step = (delta) => goTo((viewing ?? moves.length) + delta);
 
-function reviewGame(fair = false) {
+/** The finished game as a PGN. */
+function gamePgn() {
   const clock = (ms) => {
     const s = Math.floor(ms / 1000);
     return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n, i) => (i ? String(n).padStart(2, '0') : n)).join(':');
   };
   const date = new Date();
   const headers = {
-    Event: computer ? 'Game against the computer' : 'Game with a friend', Date: [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('.'),
+    Event: !gameId ? 'Game against the computer' : 'Game with a friend', Date: [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('.'),
     White: state.players.w.name, Black: state.players.b.name, Result: state.result,
     ...(state.time && { TimeControl: `${state.time.initial / 1000}+${state.time.increment / 1000}` }), Termination: state.reason,
   };
   const text = state.moves.map((m, i) =>
     `${i % 2 ? `${(i + 1) / 2}...` : `${i / 2 + 1}.`} ${m.san}${m.clock === null ? '' : ` {[%clk ${clock(m.clock)}]}`}`).join(' ');
-  const pgn = `${Object.entries(headers).map(([k, v]) => `[${k} "${v}"]`).join('\n')}\n\n${text} ${state.result}`;
+  return `${Object.entries(headers).map(([k, v]) => `[${k} "${String(v).replace(/["\\]/g, '')}"]`).join('\n')}\n\n${text} ${state.result}`;
+}
+
+/** Hands a game over to the review page. */
+function openReview(pgn, side) {
   storage.set(sessionStorage, 'review-pgn', pgn);
-  storage.set(sessionStorage, 'review-side', state.you);
-  if (fair) storage.set(sessionStorage, 'review-fair', 'yes');
+  storage.set(sessionStorage, 'review-side', side);
   location.href = 'review.html';
+}
+
+function reviewGame(fair = false) {
+  if (fair) storage.set(sessionStorage, 'review-fair', 'yes');
+  openReview(gamePgn(), state.you);
 }
 
 // ---------- Events ----------
@@ -591,5 +635,6 @@ document.addEventListener('keydown', (e) => {
 board.setPosition(START);
 renderPlayers();
 if (gameId) openGame();
+else if (query.has('history')) showHistory(query.has('computer') ? 'computer' : 'friend');
 else if (query.has('computer')) openComputer();
 else showLobby();

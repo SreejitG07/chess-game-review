@@ -1,6 +1,7 @@
 import { Board } from './board.js';
 import { addSounds } from './sound.js';
-import { capturedPieces, h, icon, notation } from './ui.js';
+import { capturedPieces, copyButton, h, hasShareMenu, icon, notation } from './ui.js';
+import { fileName, packGame, unpackGame } from './share.js';
 import { EnginePool } from './engine.js';
 import { buildLesson, buildMistake, buildSequence, speakable } from './coach.js';
 import * as voice from './voice.js';
@@ -17,6 +18,7 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const SHARED = '#game=';
 const LIMITS = {
   fast: { depth: 12, movetime: 800 },
   standard: { depth: 16, movetime: 2500 },
@@ -135,6 +137,7 @@ async function startReview(text, side, from = null) {
   $('error').textContent = '';
   try {
     game = parseGame(text);
+    game.pgn = text.trim();
   } catch (e) {
     show('import');
     $('error').textContent = `This PGN could not be read. ${e.message}`;
@@ -183,7 +186,7 @@ async function startReview(text, side, from = null) {
 }
 
 function reset() {
-  if (new URLSearchParams(location.search).has('game')) history.replaceState(null, '', location.pathname);
+  if (new URLSearchParams(location.search).has('game') || location.hash.startsWith(SHARED)) history.replaceState(null, '', location.pathname);
   setPlaying(false);
   cameFrom = null;
   closeFairPlay();
@@ -196,6 +199,62 @@ function reset() {
   showBest = false;
   show('import');
   render();
+}
+
+// ---------- Sharing ----------
+
+/** Where this game can be opened again. Library games already have an address of their own. */
+async function shareLink() {
+  const side = board.flipped ? 'b' : 'w';
+  const id = new URLSearchParams(location.search).get('game');
+  return new URL(id ? `review.html?game=${encodeURIComponent(id)}&side=${side}` : `review.html${SHARED}${await packGame(game, side)}`, location.href).href;
+}
+
+async function openShare() {
+  setPlaying(false);
+  const { headers, pgn } = game;
+  const url = await shareLink();
+  const box = $('share-box');
+  const link = h('input', { type: 'text', readOnly: true, value: url, onfocus: (e) => e.target.select() });
+  link.setAttribute('aria-label', 'Link to this game');
+  const text = h('textarea', { readOnly: true, value: pgn, spellcheck: false });
+  text.setAttribute('aria-label', 'PGN of this game');
+  const title = `${headers.White || 'White'} vs ${headers.Black || 'Black'}`;
+  const share = () => navigator.share({ title, text: `${title}, on Rookwise`, url }).catch(() => {}); // closing the menu is fine
+  const download = () => {
+    const a = h('a', { href: URL.createObjectURL(new Blob([`${pgn}\n`], { type: 'application/x-chess-pgn' })), download: fileName(headers) });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+  box.replaceChildren(
+    h('div', { class: 'share-head' }, h('h2', { id: 'share-title' }, 'Share this game'), h('button', { class: 'secondary', type: 'button', onclick: () => box.close() }, 'Close')),
+    h('section', {}, h('h3', { class: 'with-ico' }, icon('link'), 'Link'),
+      h('p', {}, local ? 'This link works only on this computer. Share from your online site to send it to someone.' : 'Opens the game on Rookwise and reviews it.'),
+      link,
+      h('div', { class: 'actions' }, hasShareMenu() && h('button', { class: 'primary', type: 'button', onclick: share }, 'Share link'), copyButton('Copy link', link, hasShareMenu() ? 'secondary' : 'primary'))),
+    h('section', {}, h('h3', { class: 'with-ico' }, icon('paste'), 'PGN'),
+      h('p', {}, 'The moves as text, for any chess site or app.'),
+      text,
+      h('div', { class: 'actions' }, copyButton('Copy PGN', text, 'primary'), h('button', { class: 'secondary', type: 'button', onclick: download }, 'Download file'))),
+  );
+  box.showModal();
+}
+
+async function openShared() {
+  let shared;
+  try {
+    shared = await unpackGame(location.hash.slice(SHARED.length));
+  } catch {
+    if (game || study) reset();
+    $('error').textContent = 'This share link is incomplete. Ask for it again, or for the PGN.';
+    return;
+  }
+  const { hash } = location;
+  if (game || study) { reset(); history.replaceState(null, '', hash); }
+  $('pgn').value = shared.pgn;
+  readGames();
+  startReview(shared.pgn, shared.side);
 }
 
 // ---------- Games from Chess.com and Lichess ----------
@@ -556,7 +615,7 @@ function render() {
     } else b.removeAttribute('aria-current');
   });
   if (!ply) $('moves').scrollTop = 0;
-  $('next-error').textContent = ply ? 'Next mistake' : 'Go to first mistake';
+  $('next-error').textContent = ply ? 'Next mistake' : 'First mistake';
   $('next-error').disabled = !review.moves.some((m, i) => i >= ply && isError(m.cls));
 }
 
@@ -1329,7 +1388,13 @@ $('nav-review').addEventListener('click', (e) => {
   if (study) history.pushState(null, '', 'review.html');
   if (study || !$('player-games').hidden) reset();
 });
-window.addEventListener('hashchange', () => { if (location.hash === '#openings') studyOpenings(); else if (study) reset(); });
+window.addEventListener('hashchange', () => {
+  if (location.hash === '#openings') studyOpenings();
+  else if (location.hash.startsWith(SHARED)) openShared();
+  else if (study) reset();
+});
+$('share').addEventListener('click', openShare);
+$('share-box').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }); // the area around it
 $('guide').addEventListener('click', openGuide);
 $('first').addEventListener('click', () => goTo(0));
 $('prev').addEventListener('click', () => step(-1));
@@ -1353,7 +1418,7 @@ $('graph').addEventListener('click', (e) => {
   goTo(Math.round(((e.clientX - r.left) / r.width) * game.moves.length));
 });
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches('textarea, input, select')) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches('textarea, input, select') || $('share-box').open) return;
   const action = {
     ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => goTo(0), End: () => goTo(Infinity),
     f: flip, a: toggleSuggestions, Escape: () => (lesson ? closeLesson() : explorer?.active && leaveExplorer()),
@@ -1367,6 +1432,7 @@ render();
 
 // A finished live game hands its PGN over to be reviewed right away.
 if (location.hash === '#openings') studyOpenings();
+if (location.hash.startsWith(SHARED)) openShared();
 const handedOver = sessionStorage.getItem('review-pgn');
 if (handedOver) {
   const fairFirst = sessionStorage.getItem('review-fair');

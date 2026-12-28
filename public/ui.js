@@ -38,3 +38,20 @@ export function capturedPieces(color, moves, fen) {
   return h('span', { class: 'taken' }, ...taken.map((t) => figure(color === 'w' ? 'b' : 'w', t)),
     lead > 0 && h('b', {}, `+${lead}`));
 }
+
+/** A button that copies a field's text and says so. */
+export const copyButton = (label, field, className = 'secondary') => h('button', { class: className, type: 'button', onclick: async (e) => {
+  const button = e.currentTarget;
+  try {
+    await navigator.clipboard.writeText(field.value);
+  } catch {
+    field.select(); // clipboard access needs https, so fall back
+    document.execCommand('copy');
+  }
+  button.textContent = 'Copied';
+  button.disabled = true;
+  setTimeout(() => { button.textContent = label; button.disabled = false; }, 1500);
+} }, label);
+
+/** Phones get their own share menu, with the person's chat apps in it. */
+export const hasShareMenu = () => Boolean(navigator.share && matchMedia('(pointer: coarse)').matches);

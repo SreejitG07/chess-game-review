@@ -42,6 +42,7 @@ export class ComputerGame {
       time: setup.minutes ? { initial: setup.minutes * 60000, increment: setup.increment * 1000 } : null,
       opening: setup.opening || null,
     };
+    this.data.id ??= crypto.randomUUID?.() || String(this.now()); // tells games apart in the history
     if (!setup.moves) this.playOpening();
     this.turn = 0; // goes up whenever the position changes, so late engine answers are dropped
     this.load();
@@ -103,7 +104,7 @@ export class ComputerGame {
     const computer = { name: `Computer (${data.rating})`, online: true };
     const you = { name: data.name, online: true };
     return {
-      round: data.round, you: data.color, status: data.status, time: data.time, moves: [...data.moves], result: data.result, reason: data.reason,
+      id: data.id, round: data.round, you: data.color, status: data.status, time: data.time, moves: [...data.moves], result: data.result, reason: data.reason,
       players: data.color === 'w' ? { w: you, b: computer } : { w: computer, b: you },
       clocks: clocks && { w: this.remaining('w'), b: this.remaining('b') }, running: this.since ? this.chess.turn() : null,
       drawOffer: null, rematch: null, signs: null, opening: data.opening?.name || null,
