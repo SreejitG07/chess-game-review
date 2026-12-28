@@ -60,7 +60,7 @@ class Engine {
   }
 }
 
-/** Rates every legal move at a low depth, for the computer opponent. */
+/** Rates every legal move at a low depth, for the computer opponent. The coach asks for more depth. */
 export class MoveRater {
   constructor(startFen) {
     this.startFen = startFen;
@@ -68,8 +68,8 @@ export class MoveRater {
     this.busy = this.engine.ready.then(() => this.engine.exchange(['setoption name MultiPV value 256', 'isready'], 'readyok'));
   }
 
-  rate(ucis) {
-    const lines = this.busy.then(() => this.engine.analyse(this.startFen, ucis, { depth: 8, movetime: 1500 }));
+  rate(ucis, limits = { depth: 8, movetime: 1500 }) {
+    const lines = this.busy.then(() => this.engine.analyse(this.startFen, ucis, limits));
     this.busy = lines.catch(() => {});
     return lines;
   }

@@ -3,6 +3,7 @@ import { Board } from './board.js';
 import { shapeMove } from './review.js';
 import { addSounds, play as playSound } from './sound.js';
 import { ComputerGame, RATINGS } from './computer.js';
+import { CoachPanel } from './coach-panel.js';
 import { MoveRater } from './engine.js';
 import { PRACTICE, practiceFor } from './practice.js';
 import { capturedPieces, h, icon, notation } from './ui.js';
@@ -23,6 +24,7 @@ addSounds(board, document.querySelector('.panel-head'));
 const query = new URLSearchParams(location.search);
 const gameId = query.get('g');
 let computer = null; // the game against the computer, if that is what this is
+let coach = null; // helps on your turn, in games against the computer only
 let token = null;
 let state = null; // latest update from the server
 let receivedAt = 0;
@@ -189,6 +191,10 @@ function showComputerLobby() {
 
 function startComputer(setup) {
   const engine = new MoveRater(START);
+  coach = new CoachPanel({
+    think: () => engine.rate(state.moves.map((m) => m.uci), { depth: 14, movetime: 2000 }),
+    onChange: () => { computer.hold(Boolean(coach.open)); render(); },
+  });
   computer = new ComputerGame(setup, (ucis) => engine.rate(ucis), {
     onUpdate: update,
     onSave: (data) => storage.set(sessionStorage, 'computer-game', JSON.stringify(data)),
@@ -377,7 +383,7 @@ window.addEventListener('blur', reportAway);
 
 async function act(action, body = {}) {
   error = '';
-  if (computer) { computer.act(action, body); return; }
+  if (computer) { coach.close(); computer.act(action, body); return; }
   try {
     await api(`games/${encodeURIComponent(gameId)}/${action}`, { token, ...body });
   } catch (e) {
@@ -450,7 +456,8 @@ function render() {
   const line = shown();
   const last = line.at(-1);
   board.setPosition(fen());
-  board.decorate(last ? { from: last.from, to: last.to } : {});
+  const coaching = coach?.open && viewing === null && !pending;
+  board.decorate({ ...(last && { from: last.from, to: last.to }), ...(coaching && coach.drawing()) });
   renderPlayers();
 
   const old = document.querySelector('#view .moves');
@@ -466,13 +473,14 @@ function render() {
       h('button', { class: 'secondary', onclick: () => act('draw', { accept: true }) }, 'Accept'),
       h('button', { class: 'secondary', onclick: () => act('draw', { accept: false }) }, 'Decline')));
   }
-  parts.push(moveList(viewing ?? moves.length));
-  if (!over) {
+  parts.push(coaching ? coach.view() : moveList(viewing ?? moves.length));
+  if (!over && !coaching) {
     const offered = state.drawOffer === state.you;
     parts.push(h('div', { class: 'game-actions' }, ...(confirmResign ? [
       h('button', { class: 'secondary danger', onclick: () => act('resign') }, 'Resign the game'),
       h('button', { class: 'secondary', onclick: () => { confirmResign = false; render(); } }, 'Keep playing'),
     ] : [
+      computer && h('button', { class: 'secondary accent', disabled: !myTurn() || viewing !== null, onclick: () => coach.start(fen(), last) }, icon('hint'), 'Coach'),
       computer ? h('button', { class: 'secondary', disabled: !computer.canUndo(), onclick: () => act('undo') }, icon('undo'), 'Take back')
         : h('button', { class: 'secondary', disabled: offered || Boolean(state.drawOffer), onclick: () => act('draw', { accept: true }) }, icon('draw'),
         offered ? 'Draw offered' : 'Offer draw'),
@@ -480,8 +488,10 @@ function render() {
     ])));
   }
   const scroll = old?.scrollTop ?? 0;
+  const coachScroll = coaching ? document.querySelector('#view .coach-text')?.scrollTop ?? 0 : 0;
   $('view').replaceChildren(...parts);
-  $('view').querySelector('.moves').scrollTop = scroll;
+  if (coaching) coach.settle($('view').querySelector('.coach-text'), coachScroll);
+  else $('view').querySelector('.moves').scrollTop = scroll;
   $('view').querySelector('.moves .on')?.scrollIntoView({ block: 'nearest' });
 
   $('controls').hidden = false;
@@ -539,6 +549,7 @@ function moveList(current) {
 function goTo(ply) {
   if (!state || state.status === 'waiting') return;
   viewing = ply >= moves.length ? null : Math.max(0, ply);
+  if (viewing !== null && coach?.open) { coach.close(); computer.hold(false); }
   render();
 }
 const step = (delta) => goTo((viewing ?? moves.length) + delta);

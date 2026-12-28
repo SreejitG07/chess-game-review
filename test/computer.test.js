@@ -128,3 +128,22 @@ test('starts from a chosen opening, and a rematch repeats it with the same side'
   clearTimeout(game.flag);
   clearTimeout(again.game.flag);
 });
+
+test('the clocks wait while the coach talks, and run again after the next move', async () => {
+  const { game, seen } = await start({ minutes: 5 });
+  game.act('move', { uci: 'e2e4' });
+  await settle();
+  seen.at += 10000;
+  game.hold(true);
+  assert.equal(seen.state.running, null);
+  seen.at += 60000;
+  assert.equal(game.remaining('w'), 290000);
+  game.hold(false);
+  assert.equal(seen.state.running, 'w');
+  seen.at += 1000;
+  assert.equal(game.remaining('w'), 289000);
+  game.hold(true);
+  game.act('move', { uci: 'd2d4' });
+  assert.equal(seen.saved.moves[2].clock, 289000);
+  game.act('resign'); // stops the timer
+});

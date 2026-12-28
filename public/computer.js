@@ -78,6 +78,22 @@ export class ComputerGame {
     if (data.status === 'playing' && chess.turn() !== data.color) this.think();
   }
 
+  /** Stops the clocks while the coach is talking, and starts them again afterwards. */
+  hold(on) {
+    if (on === Boolean(this.held) || (on && !this.since)) return;
+    if (on) {
+      const color = this.chess.turn();
+      this.clocks[color] = this.remaining(color);
+      this.since = null;
+      clearTimeout(this.flag);
+    } else {
+      this.since = this.now();
+      this.flag = setTimeout(() => this.checkFlag(), this.clocks[this.chess.turn()] + 5);
+    }
+    this.held = on;
+    this.hooks.onUpdate(this.state());
+  }
+
   remaining(color) {
     return Math.max(0, this.clocks[color] - (this.since && this.chess.turn() === color ? this.now() - this.since : 0));
   }
@@ -133,6 +149,7 @@ export class ComputerGame {
   act(action, { uci } = {}) {
     const { data } = this;
     const yours = this.chess.turn() === data.color;
+    this.hold(false);
     if (action === 'rematch' && data.status === 'over') {
       // To practise an opening you keep your side. Otherwise the two of you swap.
       const color = data.opening ? data.color : other(data.color);

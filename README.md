@@ -97,6 +97,11 @@ bundled Stockfish rates every legal move, and `public/computer.js` then picks on
 often a good move, sometimes a slip. The levels were fitted to public Lichess games, so they are estimates. Below 600 they
 are mostly guesswork. The game stays in the browser tab and survives a reload.
 
+On your turn, "Coach" explains the position: what is going on, the plan, why strong players choose it, when it is right and
+the psychology behind it, with arrows and the voice. "Show me a move" names a move that follows the plan. The clocks wait
+meanwhile. `public/position.js` reads the pawns, files and strong squares, and `public/strategy.js` holds the plans. A plan
+is only shown if one of the engine's good moves follows it. The coach is not available in games against friends.
+
 You can also pick an opening to practise. Its first moves are played for you, a rematch starts from the same position with
 the same side, and the list is in `public/practice.js`. Opening and gambit pages in "Games" link straight to it.
 
